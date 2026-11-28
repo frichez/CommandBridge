@@ -46,7 +46,8 @@ enum AlexaBridgeMain {
         case "history":  // the Echo's entries of the last hour, oldest first (key = Amazon's record key)
             for r in try await Amazon(cfg).history().filter({ $0.device == cfg.device }).reversed() {
                 print("\(DateFormatter.localizedString(from: r.time, dateStyle: .none, timeStyle: .medium))  "
-                      + "\(r.key.split(separator: "#").dropFirst().first ?? "")  \(r.transcript ?? "(no transcript: our speech or wake word)")")
+                      + "\(r.key.split(separator: "#").dropFirst().first ?? "")  \(r.transcript ?? "(no transcript: our speech or wake word)")"
+                      + (r.kind.isEmpty ? "" : "   [\(r.kind)]") + (r.alexaSaid.map { "\n          Alexa: \($0)" } ?? ""))
             }
         case "devices":
             for d in try await Amazon(cfg).devices() { print(d) }

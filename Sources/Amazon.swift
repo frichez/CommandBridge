@@ -5,7 +5,7 @@ import Foundation
 /// The token and cookies stay in memory and in session.json (chmod 600); they are never logged.
 @MainActor
 final class Amazon: NSObject, URLSessionTaskDelegate {
-    struct Record { let key: String; let time: Date; let device: String; let transcript: String? }
+    struct Record { let key: String; let time: Date; let device: String; let transcript: String?; var alexaSaid: String? = nil; var kind = "" }
 
     private let cfg: Config
     private var cookies: [String: String] = [:]
@@ -70,8 +70,11 @@ final class Amazon: NSObject, URLSessionTaskDelegate {
                 let items = r["voiceHistoryRecordItems"] as? [[String: Any]] ?? []
                 let said = items.first { $0["recordItemType"] as? String == "CUSTOMER_TRANSCRIPT" }?["transcriptText"] as? String
                 let dev = (r["device"] as? [String: Any])?["deviceName"] as? String ?? ""
+                let reply = items.first { $0["recordItemType"] as? String == "ALEXA_RESPONSE" }?["transcriptText"] as? String
                 return Record(key: key, time: Date(timeIntervalSince1970: ts / 1000), device: dev,
-                              transcript: (said?.isEmpty ?? true) ? nil : said)
+                              transcript: (said?.isEmpty ?? true) ? nil : said, alexaSaid: reply,
+                              kind: [r["utteranceType"] as? String, r["domain"] as? String, r["skillName"] as? String]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " / "))
             }.sorted { $0.time > $1.time }
         }
         return []

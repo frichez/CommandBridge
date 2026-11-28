@@ -48,8 +48,11 @@ Code: `Sources/PresenceVoice.swift` (AppLink: `get PresenceBar`)
 Code: `Sources/HeaterVoice.swift` (AppLink: `get HeaterBar`, `do set_power / set_target`)
 
 Rooms: bureau, salle de bain (also: salle de bains, salle d'eau), salon (also: séjour, living),
-chambre, dehors (also: extérieur). Only the Philips heaters in the bureau and the salle de bain can
-be switched. The salon's Nest and the chambre's Netatmo are read-only.
+chambre, dehors (also: extérieur). The bureau and salle de bain Philips heaters and the salon's Nest
+can be switched (Philips 5–37°, Nest 9–32°). The chambre (Netatmo) and dehors are read-only.
+
+"Allumé / éteint" switches heating on or off and keeps the target (AppLink `set_power`). "N degrés" sets
+the temperature to reach (`set_target`); on the Nest it also asks for heating mode, as the panel does.
 
 | You say | What happens | Changes something |
 |---|---|---|
@@ -60,7 +63,8 @@ be switched. The salon's Nest and the chambre's Netatmo are read-only.
 | Alexa, chauffage bureau à 20 degrés (5–37, digits or words like "vingt et un") | Repeats it back and asks for confirmation | Only after "oui" |
 | Alexa, chauffage oui (also: confirme, d'accord, vas-y, ok) | Within 1 minute of the question: sends it and waits for the heater. "C'est fait : chauffage du bureau allumé." or "Le chauffage n'a pas accepté : …". With nothing waiting: "Il n'y a rien à confirmer." | Yes |
 | Alexa, chauffage non (also: annule, laisse) | Cancels the waiting command. "Annulé, je ne change rien." | No |
-| Alexa, chauffage salon 21 degrés | "Je ne commande que le chauffage du bureau et le chauffage de la salle de bain." | No |
+| Alexa, chauffage salon 18 degrés | Sets the Nest to 18°, after confirmation | Only after "oui" |
+| Alexa, chauffage chambre 21 degrés | "Je ne commande que le chauffage du bureau, le chauffage de la salle de bain et le chauffage du salon." | No |
 
 ## Spoken alerts (nobody asked)
 

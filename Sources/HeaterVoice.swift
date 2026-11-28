@@ -6,7 +6,8 @@ import Foundation
 final class HeaterVoice {
     private var pending: (what: String, expires: Date, action: String, args: [String: Any])?
 
-    /// HeaterBar's names -> what is said and heard in French. "nest", "bedroom" and "outdoor" are read-only.
+    /// HeaterBar's names -> what is said and heard in French. "nest" is the salon's Nest thermostat (HeaterBar's
+    /// "Living room"); "bedroom" and "outdoor" are read-only.
     private static let rooms: [(key: String, spoken: String, of: String, heard: [String])] = [
         ("Office", "bureau", "du bureau", ["bureau"]),
         ("Bathroom", "salle de bain", "de la salle de bain", ["salle de bain", "salle de bains", "salle d'eau"]),
@@ -32,13 +33,16 @@ final class HeaterVoice {
         guard let j = r.body else { return Speech.unreachable("HeaterBar", r.error) }
         let heaters = j["heaters"] as? [[String: Any]] ?? []
         let room = Self.rooms.first { has($0.heard) }
-        let heater = room.flatMap { r in heaters.first { $0["name"] as? String == r.key } }
+        let nest = j["nest"] as? [String: Any]
+        let heater: [String: Any]? = room.flatMap { r in r.key == "nest" ? nest : heaters.first { $0["name"] as? String == r.key } }
         let on = has(["allum", "demarr", "mets en marche", "en route"]), off = has(["etein", "arret", "coupe", "stop"])
         let degrees = Speech.integer(in: text)
-        let range = (j["target_range"] as? [Int]).map { $0[0]...$0[1] } ?? 5...37
+        let rangeOf = { (h: [String: Any]?) -> [Int] in
+            ((h?["target_range"] ?? j["target_range"]) as? [NSNumber])?.map(\.intValue) ?? [5, 37]
+        }
 
         guard on || off || (degrees != nil && text.contains("chauffage")) else { return temperatures(j, only: room?.key) }
-        let switchable = Self.rooms.filter { r in heaters.contains { $0["name"] as? String == r.key } }
+        let switchable = Self.rooms.filter { r in r.key == "nest" ? nest != nil : heaters.contains { $0["name"] as? String == r.key } }
         if room != nil && heater == nil {
             return "Je ne commande que " + Speech.list(switchable.map { "le chauffage \($0.of)" }) + "."
         }
@@ -46,7 +50,10 @@ final class HeaterVoice {
             return "Pour quel chauffage ? Dites par exemple : chauffage \(switchable.first?.spoken ?? "bureau") allumé."
         }
         if let t = degrees, !on, !off {
-            guard range.contains(t) else { return "La consigne doit être entre \(range.lowerBound) et \(range.upperBound) degrés." }
+            let range = rangeOf(heater)
+            guard range.count == 2, (range[0]...range[1]).contains(t) else {
+                return "La consigne doit être entre \(range.first ?? 5) et \(range.last ?? 37) degrés."
+            }
             return ask("chauffage \(room.of) à \(t) degrés", "set_target", ["heater": name, "target": t])
         }
         return ask("chauffage \(room.of) \(on ? "allumé" : "éteint")", "set_power", ["heater": name, "on": on])
