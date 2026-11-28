@@ -53,6 +53,13 @@ final class Amazon: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    /// The voice history of our Echo only, found by its serial number (the end of each record key), so renaming
+    /// the Echo in the Alexa app changes nothing.
+    func ourHistory() async throws -> [Record] {
+        let all = try await history()
+        return all.filter { $0.key.split(separator: "#").last.map(String.init) == serial }
+    }
+
     /// Voice history of the last hour, newest first. Our own Alexa.Speak entries have no customer transcript.
     func history() async throws -> [Record] {
         try await ensureSession()
@@ -121,8 +128,13 @@ final class Amazon: NSObject, URLSessionTaskDelegate {
         customerId = (try? JSONSerialization.jsonObject(with: me) as? [String: Any])?["id"] as? String ?? ""
         let (_, dl) = try await call("\(alexa)/api/devices-v2/device?cached=false")
         let list = (try? JSONSerialization.jsonObject(with: dl) as? [String: Any])?["devices"] as? [[String: Any]] ?? []
-        guard let d = list.first(where: { $0["accountName"] as? String == cfg.device }) else {
+        // By name, else by the serial known from before (the Echo was renamed in the Alexa app).
+        guard let d = list.first(where: { $0["accountName"] as? String == cfg.device })
+                ?? list.first(where: { !serial.isEmpty && $0["serialNumber"] as? String == serial }) else {
             throw BridgeError("device \"\(cfg.device)\" not found; try: AlexaBridge devices")
+        }
+        if let name = d["accountName"] as? String, name != cfg.device {
+            Log.write("the Echo is now called \"\(name)\" (config.json says \"\(cfg.device)\"): using it by its serial number")
         }
         deviceType = d["deviceType"] as? String ?? ""; serial = d["serialNumber"] as? String ?? ""
         guard !customerId.isEmpty, !serial.isEmpty else { throw BridgeError("no customer id or device serial") }

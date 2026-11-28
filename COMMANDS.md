@@ -1,6 +1,6 @@
 # Alexa commands
 
-Everything the Echo (Salon Echo) understands through AlexaBridge, and what each one does.
+Everything the Echo (Home Echo) understands through AlexaBridge, and what each one does.
 Say "Alexa, …" and wait about 10–15 s. Alexa first says "Je ne sais pas comment vous aider",
 then the answer comes.
 
@@ -47,23 +47,26 @@ Code: `Sources/PresenceVoice.swift` (AppLink: `get PresenceBar`)
 
 Code: `Sources/HeaterVoice.swift` (AppLink: `get HeaterBar`, `do set_power / set_target`)
 
-Rooms: bureau, salle de bain (also: salle de bains, salle d'eau), salon (also: séjour, living),
+Alexa's own room groups are named in English ("Office", "Living room") so that "bureau" and "salon" don't
+clash with them; avoid French room names for Alexa groups or devices.
+
+Rooms: bureau, salle de bain (also: salle de bains, salle d'eau), salon (also: séjour),
 chambre, dehors (also: extérieur). The bureau and salle de bain Philips heaters and the salon's Nest
 can be switched (Philips 5–37°, Nest 9–32°). The chambre (Netatmo) and dehors are read-only.
 
 "Allumé / éteint" switches heating on or off and keeps the target (AppLink `set_power`). "N degrés" sets
 the temperature to reach (`set_target`); on the Nest it also asks for heating mode, as the panel does.
+Every command is done at once, with no confirmation. The answer comes once the heater accepted:
+"C'est fait : …", or "Le chauffage n'a pas accepté : …".
 
 | You say | What happens | Changes something |
 |---|---|---|
 | Alexa, température / Alexa, chauffage | All rooms: temperature, heater on/off, target, whether it is heating, and outside | No |
 | Alexa, température bureau (or any room) | That room only | No |
-| Alexa, chauffage bureau allumé (also: allume, démarre, mets en marche, en route) | Repeats it back and asks for confirmation | Only after "oui" |
-| Alexa, chauffage bureau éteint (also: éteins, arrête, coupe, stop) | Repeats it back and asks for confirmation | Only after "oui" |
-| Alexa, chauffage bureau à 20 degrés (5–37, digits or words like "vingt et un") | Repeats it back and asks for confirmation | Only after "oui" |
-| Alexa, chauffage oui (also: confirme, d'accord, vas-y, ok) | Within 1 minute of the question: sends it and waits for the heater. "C'est fait : chauffage du bureau allumé." or "Le chauffage n'a pas accepté : …". With nothing waiting: "Il n'y a rien à confirmer." | Yes |
-| Alexa, chauffage non (also: annule, laisse) | Cancels the waiting command. "Annulé, je ne change rien." | No |
-| Alexa, chauffage salon 18 degrés | Sets the Nest to 18°, after confirmation | Only after "oui" |
+| Alexa, chauffage bureau allumé (also: allume, démarre, mets en marche, en route) | Switches it on at once. "C'est fait : chauffage du bureau allumé." | Yes |
+| Alexa, chauffage bureau éteint (also: éteins, arrête, coupe, stop) | Switches it off at once | Yes |
+| Alexa, chauffage bureau à 20 degrés (digits or words like "vingt et un") | Sets the target at once | Yes |
+| Alexa, chauffage salon 18 degrés / salon allumé / salon éteint | The same for the salon's Nest | Yes |
 | Alexa, chauffage chambre 21 degrés | "Je ne commande que le chauffage du bureau, le chauffage de la salle de bain et le chauffage du salon." | No |
 
 ## Spoken alerts (nobody asked)
@@ -71,8 +74,11 @@ the temperature to reach (`set_target`); on the Nest it also asks for heating mo
 | From | When | What the Echo says |
 |---|---|---|
 | CameraBar (`incident` event) | Once per incident, when a person, vehicle, cat or dog is first recognised, if iPhone alerts are on | "Personne détectée dans l'allée." (salon, jardin, terrasse, allée for cameras 1–4) |
+| PresenceBar (`change` event) | Each time someone comes home or leaves, as soon as PresenceBar sees it (checks every 5 min) | "Bienvenue Alice." / "Au revoir Bob." (several at once: "Bienvenue Alice et Bob."), names as in `spoken_names` |
+| HeaterBar (`heating` event) | When the salon's Nest starts heating (the boiler; seen within about a minute) | "Le chauffage du salon démarre : 18,6 degrés, consigne 19." (a stop is not said) |
 
-Alerts are not spoken during quiet hours (22:00–07:00) or within 30 s of the previous alert.
+Alerts are not spoken during quiet hours (22:00–07:00). Camera alerts also wait 30 s after the previous
+alert; greetings don't, so a camera alert just before can't swallow a "Bienvenue".
 Answers to questions are always spoken.
 
 ## Seeing what was heard

@@ -6,6 +6,17 @@ import Foundation
 struct PresenceVoice {
     let names: [String: String]
 
+    /// PresenceBar's "change" events from one check -> "Bienvenue Alice et Bob. Au revoir Charlie.", or nil.
+    /// Every change is said, as soon as PresenceBar sees it (its checks are every 5 minutes).
+    func greeting(_ changes: [[String: Any]]) -> String? {
+        let who = { (event: String) in changes.filter { $0["event"] as? String == event }
+            .compactMap { $0["who"] as? String }.map { names[$0] ?? $0 } }
+        var parts: [String] = []
+        if !who("home").isEmpty { parts.append("Bienvenue \(Speech.list(who("home"))).") }
+        if !who("away").isEmpty { parts.append("Au revoir \(Speech.list(who("away"))).") }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     func answer(_ text: String) async -> String {
         let r = await AppLink.get("PresenceBar")
         guard let j = r.body else { return Speech.unreachable("PresenceBar", r.error) }

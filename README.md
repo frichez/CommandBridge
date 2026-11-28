@@ -23,8 +23,9 @@ Everything you can say, and what it does: [COMMANDS.md](COMMANDS.md).
 - **All the voice handling is here**: one file per app (`PresenceVoice.swift`, `CameraVoice.swift`,
   `HeaterVoice.swift`, with `Speech.swift` for the French). They turn a sentence into AppLink calls to the app
   and the JSON answer into French. The apps know nothing about voice.
-- HeaterBar commands are repeated back and only sent after "Alexa, chauffage oui" within a minute.
-- CameraBar's `incident` event becomes a spoken alert. Alerts are dropped during quiet hours and within 30 s of
+- HeaterBar commands are done at once, with no confirmation; the answer says once the heater accepted.
+- CameraBar's `incident` event becomes a spoken alert, PresenceBar's `change` event "Bienvenue …" /
+  "Au revoir …", and HeaterBar's `heating` event "Le chauffage du salon démarre …". Alerts are dropped during quiet hours and within 30 s of
   the previous alert. Answers are always spoken.
 - If an app is not running, the Echo says "CameraBar n'est pas lancé"; if it doesn't answer, "… ne répond pas".
 - The Amazon cookies are renewed every 24 h, or when Amazon refuses them.
@@ -51,7 +52,7 @@ Each notification is `be.home.applink.request` (object: the target app), `.respo
 ## Files
 
 - `~/.config/home-alexa/config.json` (chmod 600): `refresh_token`, `amazon` (amazon.fr; amazon.com.be has
-  no Alexa API), `device` ("Salon Echo"), `locale`, `quiet_hours` ("22:00-07:00"), `poll_seconds`,
+  no Alexa API), `device` ("Home Echo"; the Echo is then recognised by its serial number, so a later rename in the Alexa app changes nothing), `locale`, `quiet_hours` ("22:00-07:00"), `poll_seconds`,
   `alert_gap_seconds`, `routes` (app + keywords, lower case without accents), `spoken_names`
   (how a name from PresenceBar is said, e.g. a short name to the full one).
 - `~/.config/home-alexa/session.json` (chmod 600): cookies, customer id, device ids.

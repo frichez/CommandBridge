@@ -38,13 +38,13 @@ enum AlexaBridgeMain {
             try await Amazon(cfg).speak(arg)
             print("spoken on \(cfg.device)")
         case "heard":
-            let all = try await Amazon(cfg).history().filter { $0.device == cfg.device }
+            let all = try await Amazon(cfg).ourHistory()
             if let r = all.first(where: { $0.transcript != nil }) {
                 print("\(DateFormatter.localizedString(from: r.time, dateStyle: .none, timeStyle: .medium))  \(r.transcript!)"
                       + (all.first?.key == r.key ? "" : "   (answered since)"))
             } else { print("nothing heard on \(cfg.device) in the last hour") }
         case "history":  // the Echo's entries of the last hour, oldest first (key = Amazon's record key)
-            for r in try await Amazon(cfg).history().filter({ $0.device == cfg.device }).reversed() {
+            for r in try await Amazon(cfg).ourHistory().reversed() {
                 print("\(DateFormatter.localizedString(from: r.time, dateStyle: .none, timeStyle: .medium))  "
                       + "\(r.key.split(separator: "#").dropFirst().first ?? "")  \(r.transcript ?? "(no transcript: our speech or wake word)")"
                       + (r.kind.isEmpty ? "" : "   [\(r.kind)]") + (r.alexaSaid.map { "\n          Alexa: \($0)" } ?? ""))

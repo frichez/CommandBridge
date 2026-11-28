@@ -1,34 +1,31 @@
 import Foundation
 
-/// "Alexa, température… / chauffage…" -> get / do HeaterBar. Temperatures are read-only. A heater command is
-/// repeated back first and only sent after "Alexa, chauffage oui" within a minute: it switches a real device.
+/// "Alexa, température… / chauffage…" -> get / do HeaterBar. Heater commands are done at once, with no
+/// confirmation (your choice, 2026-11-28); the answer says once the heater accepted.
 @MainActor
 final class HeaterVoice {
-    private var pending: (what: String, expires: Date, action: String, args: [String: Any])?
 
     /// HeaterBar's names -> what is said and heard in French. "nest" is the salon's Nest thermostat (HeaterBar's
     /// "Living room"); "bedroom" and "outdoor" are read-only.
     private static let rooms: [(key: String, spoken: String, of: String, heard: [String])] = [
         ("Office", "bureau", "du bureau", ["bureau"]),
         ("Bathroom", "salle de bain", "de la salle de bain", ["salle de bain", "salle de bains", "salle d'eau"]),
-        ("nest", "salon", "du salon", ["salon", "sejour", "living"]),
+        ("nest", "salon", "du salon", ["salon", "sejour"]),
         ("bedroom", "chambre", "de la chambre", ["chambre"]),
         ("outdoor", "dehors", "dehors", ["dehors", "exterieur"]),
     ]
 
+    /// HeaterBar's "heating" event -> "Le chauffage du salon démarre : 18,6 degrés, consigne 19.", only when the
+    /// salon's Nest starts heating (a stop is not said).
+    static func heatingAlert(_ body: [String: Any]) -> String? {
+        guard body["heating"] as? Bool == true, body["heater"] as? String == "Living room" else { return nil }
+        let now = (body["room_temperature"] as? Double).map { " : \(Speech.degrees($0))" } ?? ""
+        let target = (body["target"] as? Double).map { ", consigne \(Speech.number($0))" } ?? ""
+        return "Le chauffage du salon démarre\(now)\(target)."
+    }
+
     func answer(_ text: String) async -> String {
         let has = { (w: [String]) in Speech.has(text, w) }
-        if let p = pending, Date() > p.expires { pending = nil }
-        if has(["oui", "confirm", "d'accord", "vas y", "ok"]) {
-            guard let p = pending else { return "Il n'y a rien à confirmer." }
-            pending = nil
-            let r = await AppLink.perform("HeaterBar", p.action, p.args)
-            if r.body != nil { return "C'est fait : \(p.what)." }
-            return r.error == "not running" || r.error == "no answer" ? Speech.unreachable("HeaterBar", r.error)
-                : "Le chauffage n'a pas accepté : \(p.what)."
-        }
-        if has(["non", "annule", "laisse"]), pending != nil { pending = nil; return "Annulé, je ne change rien." }
-
         let r = await AppLink.get("HeaterBar")
         guard let j = r.body else { return Speech.unreachable("HeaterBar", r.error) }
         let heaters = j["heaters"] as? [[String: Any]] ?? []
@@ -54,14 +51,17 @@ final class HeaterVoice {
             guard range.count == 2, (range[0]...range[1]).contains(t) else {
                 return "La consigne doit être entre \(range.first ?? 5) et \(range.last ?? 37) degrés."
             }
-            return ask("chauffage \(room.of) à \(t) degrés", "set_target", ["heater": name, "target": t])
+            return await run("chauffage \(room.of) à \(t) degrés", "set_target", ["heater": name, "target": t])
         }
-        return ask("chauffage \(room.of) \(on ? "allumé" : "éteint")", "set_power", ["heater": name, "on": on])
+        let what = "chauffage \(room.of) \(on ? "allumé" : "éteint")", args: [String: Any] = ["heater": name, "on": on]
+        return await run(what, "set_power", args)
     }
 
-    private func ask(_ what: String, _ action: String, _ args: [String: Any]) -> String {
-        pending = (what, Date().addingTimeInterval(60), action, args)
-        return "\(Speech.capitalized(what)) ? Pour confirmer, dites : Alexa, chauffage oui."
+    private func run(_ what: String, _ action: String, _ args: [String: Any]) async -> String {
+        let r = await AppLink.perform("HeaterBar", action, args)
+        if r.body != nil { return "C'est fait : \(what)." }
+        return r.error == "not running" || r.error == "no answer" ? Speech.unreachable("HeaterBar", r.error)
+            : "Le chauffage n'a pas accepté : \(what)."
     }
 
     /// "Bureau 16,8 degrés, chauffage éteint. … Salon 20,7 degrés, consigne 20. … Dehors -0,8 degrés."

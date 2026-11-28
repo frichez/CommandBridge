@@ -15,6 +15,7 @@ final class Bridge {
     private var lastHeard: (text: String, time: Date)?
 
     private lazy var presence = PresenceVoice(names: cfg.spokenNames)
+    private var presenceChanges: [[String: Any]] = []
     private let camera = CameraVoice()
     private let heater = HeaterVoice()
 
@@ -29,6 +30,22 @@ final class Bridge {
         AppLink.onEvent(from: "CameraBar") { [weak self] _, type, body in
             guard type == "incident", let text = CameraVoice.alert(body) else { return }
             self?.alert(from: "CameraBar", text)
+        }
+        // Arrivals and departures: the changes of one check come together; a 2 s pause gathers them into one sentence.
+        AppLink.onEvent(from: "PresenceBar") { [weak self] _, type, body in
+            guard let self, type == "change" else { return }
+            presenceChanges.append(body)
+            Task { [self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !self.presenceChanges.isEmpty else { return }
+                let batch = self.presenceChanges; self.presenceChanges = []
+                if let text = self.presence.greeting(batch) { self.alert(from: "PresenceBar", text, gap: false) }
+            }
+        }
+        // The salon's Nest starting to heat.
+        AppLink.onEvent(from: "HeaterBar") { [weak self] _, type, body in
+            guard type == "heating", let text = HeaterVoice.heatingAlert(body) else { return }
+            self?.alert(from: "HeaterBar", text, gap: false)
         }
         // AlexaBridge's own AppLink API: any app may ask it to speak; "ask" answers a sentence without speaking (tests).
         AppLink.serve(get: { [weak self] _ in self?.status() ?? [:] }, perform: { [weak self] action, args, reply in
@@ -54,11 +71,13 @@ final class Bridge {
 
     // MARK: speaking
 
-    private func alert(from app: String, _ text: String) {
+    /// `gap: false` for greetings and the heating start, which are rare and must not be swallowed by a camera alert
+    /// just before.
+    private func alert(from app: String, _ text: String, gap: Bool = true) {
         guard !text.isEmpty else { return }
         if cfg.isQuiet() { Log.write("alert from \(app) not spoken (quiet hours): \(text)"); return }
         let since = Date().timeIntervalSince(lastAlert)
-        if since < cfg.alertGapSeconds {
+        if gap && since < cfg.alertGapSeconds {
             Log.write("alert from \(app) not spoken (\(Int(since)) s after the previous one): \(text)"); return
         }
         lastAlert = Date()
@@ -79,7 +98,7 @@ final class Bridge {
     private func pollLoop() async {
         while true {
             do {
-                let records = try await amazon.history().filter { $0.device == cfg.device }
+                let records = try await amazon.ourHistory()
                 if lastPollError != nil { Log.write("voice history readable again"); lastPollError = nil }
                 // Only records with a customer transcript count; our own Alexa.Speak entries have none, so the same
                 // sentence said twice is two records with two keys and is answered twice.
