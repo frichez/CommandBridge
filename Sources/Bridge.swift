@@ -10,10 +10,13 @@ final class Bridge {
     private var seen: Set<String> = []
     private var primed = false
     private var lastAlert = Date.distantPast
-    private var pending: [String: (app: String, timeout: Task<Void, Never>)] = [:]
     private var speech: Task<Void, Never>?
     private var lastPollError: String?
-    private var observers: [NSObjectProtocol] = []
+    private var lastHeard: (text: String, time: Date)?
+
+    private lazy var presence = PresenceVoice(names: cfg.spokenNames)
+    private let camera = CameraVoice()
+    private let heater = HeaterVoice()
 
     init(_ cfg: Config) {
         self.cfg = cfg; amazon = Amazon(cfg); router = Router(routes: cfg.routes)
@@ -22,16 +25,31 @@ final class Bridge {
     func start() {
         Log.write("AlexaBridge started: \(cfg.device) on \(cfg.amazon), history every \(Int(cfg.pollSeconds)) s, "
                   + "quiet hours \(cfg.quietText), routes: " + cfg.routes.map { "\($0.app) \($0.keywords)" }.joined(separator: "; "))
-        let dnc = DistributedNotificationCenter.default()
-        observers.append(dnc.addObserver(forName: Link.say, object: nil, queue: .main) { [weak self] n in
-            let app = n.object as? String ?? "?", text = n.userInfo?["text"] as? String ?? ""
-            MainActor.assumeIsolated { self?.alert(from: app, text) }
-        })
-        observers.append(dnc.addObserver(forName: Link.reply, object: nil, queue: .main) { [weak self] n in
-            let id = n.userInfo?["id"] as? String ?? "", text = n.userInfo?["text"] as? String ?? ""
-            MainActor.assumeIsolated { self?.replied(id, text) }
+        // Events from the apps that are worth saying.
+        AppLink.onEvent(from: "CameraBar") { [weak self] _, type, body in
+            guard type == "incident", let text = CameraVoice.alert(body) else { return }
+            self?.alert(from: "CameraBar", text)
+        }
+        // AlexaBridge's own AppLink API: any app may ask it to speak; "ask" answers a sentence without speaking (tests).
+        AppLink.serve(get: { [weak self] _ in self?.status() ?? [:] }, perform: { [weak self] action, args, reply in
+            guard let self else { return reply(.failed("not ready")) }
+            let text = args["text"] as? String ?? ""
+            switch action {
+            case "say":
+                if args["alert"] as? Bool == true { self.alert(from: "AppLink", text) } else { self.speak(text) }
+                reply(.ok([:]))
+            case "ask":
+                Task { reply(.ok(await self.route(text).map { ["app": $0.app, "answer": $0.answer] } ?? ["app": NSNull()])) }
+            default:
+                reply(.failed("unknown action \(action): use say or ask"))
+            }
         })
         Task { await pollLoop() }
+    }
+
+    private func status() -> [String: Any] {
+        ["device": cfg.device, "amazon": cfg.amazon, "quiet_hours": cfg.quietText, "quiet_now": cfg.isQuiet(),
+         "listening": primed && lastPollError == nil, "error": lastPollError ?? NSNull()]
     }
 
     // MARK: speaking
@@ -67,7 +85,14 @@ final class Bridge {
                 // sentence said twice is two records with two keys and is answered twice.
                 let said = records.filter { $0.transcript != nil }
                 if primed {
-                    for r in said.reversed() where !seen.contains(r.key) { heard(r.transcript!) }
+                    for r in said.reversed() where !seen.contains(r.key) {
+                        // The same sentence again within 15 s (said twice while waiting for the answer): answered once.
+                        let text = fold(r.transcript!)
+                        if let last = lastHeard, last.text == text, r.time.timeIntervalSince(last.time) < 15 {
+                            Log.write("heard \"\(r.transcript!)\" again within 15 s: answered once")
+                        } else { heard(r.transcript!) }
+                        lastHeard = (text, r.time)
+                    }
                 } else {
                     primed = true
                     Log.write("listening (\(said.count) earlier sentences in the last hour ignored)")
@@ -83,31 +108,23 @@ final class Bridge {
     }
 
     private func heard(_ transcript: String) {
-        var text = fold(transcript)
+        Task {
+            guard let r = await route(transcript) else { Log.write("heard \"\(transcript)\" (not for us)"); return }
+            Log.write("heard \"\(transcript)\" -> \(r.app): \(r.answer)")
+            speak(r.answer)
+        }
+    }
+
+    /// The app for a sentence (first keyword) and the French answer, or nil when it is not for us.
+    func route(_ sentence: String) async -> (app: String, answer: String)? {
+        var text = fold(sentence)
         if text.hasPrefix("alexa ") { text.removeFirst(6) }
-        guard let app = router.app(for: text) else { Log.write("heard \"\(transcript)\" (not for us)"); return }
-        Log.write("heard \"\(transcript)\" -> \(app)")
-        guard Self.isRunning(app) else { speak("\(app) n'est pas lancé."); return }
-        let id = UUID().uuidString
-        pending[id] = (app, Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard let self, self.pending.removeValue(forKey: id) != nil else { return }
-            Log.write("\(app) did not answer")
-            self.speak("\(app) ne répond pas.")
-        })
-        Link.post(Link.command, object: app, ["id": id, "text": text, "heard": transcript])
-    }
-
-    private func replied(_ id: String, _ text: String) {
-        guard let p = pending.removeValue(forKey: id) else { return }
-        p.timeout.cancel()
-        Log.write("\(p.app) answers: \(text.isEmpty ? "(nothing to say)" : text)")
-        if !text.isEmpty { speak(text) }
-    }
-
-    static func isRunning(_ app: String) -> Bool {
-        NSWorkspace.shared.runningApplications.contains {
-            $0.localizedName == app || $0.bundleURL?.deletingPathExtension().lastPathComponent == app
+        guard let app = router.app(for: text) else { return nil }
+        switch app {
+        case "PresenceBar": return (app, await presence.answer(text))
+        case "CameraBar": return (app, await camera.answer(text))
+        case "HeaterBar": return (app, await heater.answer(text))
+        default: return (app, "Je ne sais pas parler à \(app).")
         }
     }
 }

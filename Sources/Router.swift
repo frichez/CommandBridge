@@ -15,14 +15,3 @@ struct Router {
         return best?.app
     }
 }
-
-/// The three distributed-notification names shared with AlexaLink.swift in each app.
-enum Link {
-    static let say = Notification.Name("be.home.alexa.say")          // app -> bridge: {app, text}
-    static let command = Notification.Name("be.home.alexa.command")  // bridge -> app (object = app name): {id, text, heard}
-    static let reply = Notification.Name("be.home.alexa.reply")      // app -> bridge: {app, id, text}
-
-    static func post(_ name: Notification.Name, object: String, _ info: [String: String]) {
-        DistributedNotificationCenter.default().postNotificationName(name, object: object, userInfo: info, deliverImmediately: true)
-    }
-}

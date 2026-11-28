@@ -16,6 +16,7 @@ struct Config {
     var pollSeconds = 10.0
     var alertGapSeconds = 30.0
     var routes: [Route] = []
+    var spokenNames: [String: String] = [:]   // how Alexa says a name from PresenceBar (e.g. a short name -> the full one)
 
     static func load() throws -> Config {
         guard let data = try? Data(contentsOf: file),
@@ -37,6 +38,7 @@ struct Config {
         }
         if let n = j["poll_seconds"] as? Double, n >= 5 { c.pollSeconds = n }
         if let n = j["alert_gap_seconds"] as? Double, n >= 0 { c.alertGapSeconds = n }
+        c.spokenNames = j["spoken_names"] as? [String: String] ?? [:]
         for r in j["routes"] as? [[String: Any]] ?? [] {
             if let app = r["app"] as? String, let k = r["keywords"] as? [String] {
                 c.routes.append(Route(app: app, keywords: k.map(fold)))

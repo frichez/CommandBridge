@@ -4,8 +4,9 @@ Everything the Echo (Salon Echo) understands through AlexaBridge, and what each 
 Say "Alexa, …" and wait about 10–15 s. Alexa first says "Je ne sais pas comment vous aider",
 then the answer comes.
 
-Keep this file up to date whenever a `Voice.swift` file or the keywords in
-`~/.config/home-alexa/config.json` change.
+All of it is in AlexaBridge: `Sources/PresenceVoice.swift`, `CameraVoice.swift`, `HeaterVoice.swift`
+(and `Speech.swift`), which call the apps' AppLink API. Keep this file up to date whenever those files
+or the keywords in `~/.config/home-alexa/config.json` change.
 
 ## Which app gets the sentence
 
@@ -18,12 +19,14 @@ and without accents. A sentence with none of these keywords is ignored, and Alex
 | chauffage, température, radiateur | HeaterBar |
 | qui est à la maison, qui est la maison, qui est chez nous, qui est présent | PresenceBar |
 
-If the app isn't running, the Echo says "CameraBar n'est pas lancé". If it doesn't answer within
-10 s, the Echo says "CameraBar ne répond pas".
+The same sentence heard again within 15 s (said twice while waiting) is answered once.
+
+If the app isn't running, the Echo says "CameraBar n'est pas lancé". If it doesn't answer,
+the Echo says "CameraBar ne répond pas".
 
 ## CameraBar
 
-Code: `~/Projects/CameraBar/Sources/Voice.swift`
+Code: `Sources/CameraVoice.swift` (AppLink: `get CameraBar`, `do pause / resume`)
 
 | You say | What happens | Changes something |
 |---|---|---|
@@ -34,15 +37,15 @@ Code: `~/Projects/CameraBar/Sources/Voice.swift`
 
 ## PresenceBar
 
-Code: `~/Projects/PresenceBar/Sources/Voice.swift`
+Code: `Sources/PresenceVoice.swift` (AppLink: `get PresenceBar`)
 
 | You say | What happens | Changes something |
 |---|---|---|
-| Alexa, qui est à la maison | Who is home and who is away since when, from the last router check ("À la maison : … Absent : … depuis 10 heures 08."). Adds the check time if it is older than 15 min, and says so if PresenceBar is paused. Names come from `"spoken"` in `~/.config/tplink/phones.json`, else `"who"`. | No (never starts a check) |
+| Alexa, qui est à la maison | Who is home and who is away since when, from the last router check ("À la maison : … Absent : … depuis 10 heures 08."). Adds the check time if it is older than 15 min, and says so if PresenceBar is paused. Names are said as `spoken_names` in `config.json` has them (e.g. a short name → the full one), else as PresenceBar has them. | No (never starts a check) |
 
 ## HeaterBar
 
-Code: `~/Projects/HeaterBar/Sources/Voice.swift`
+Code: `Sources/HeaterVoice.swift` (AppLink: `get HeaterBar`, `do set_power / set_target`)
 
 Rooms: bureau, salle de bain (also: salle de bains, salle d'eau), salon (also: séjour, living),
 chambre, dehors (also: extérieur). Only the Philips heaters in the bureau and the salle de bain can
@@ -55,26 +58,24 @@ be switched. The salon's Nest and the chambre's Netatmo are read-only.
 | Alexa, chauffage bureau allumé (also: allume, démarre, mets en marche, en route) | Repeats it back and asks for confirmation | Only after "oui" |
 | Alexa, chauffage bureau éteint (also: éteins, arrête, coupe, stop) | Repeats it back and asks for confirmation | Only after "oui" |
 | Alexa, chauffage bureau à 20 degrés (5–37, digits or words like "vingt et un") | Repeats it back and asks for confirmation | Only after "oui" |
-| Alexa, chauffage bureau allumé à 21 degrés | Switches on and sets the target, after confirmation | Only after "oui" |
-| Alexa, chauffage oui (also: confirme, d'accord, vas-y, ok) | Within 1 minute of the question: does it. "D'accord : chauffage du bureau allumé." If the heater doesn't answer, an alert follows. | Yes |
+| Alexa, chauffage oui (also: confirme, d'accord, vas-y, ok) | Within 1 minute of the question: sends it and waits for the heater. "C'est fait : chauffage du bureau allumé." or "Le chauffage n'a pas accepté : …". With nothing waiting: "Il n'y a rien à confirmer." | Yes |
 | Alexa, chauffage non (also: annule, laisse) | Cancels the waiting command. "Annulé, je ne change rien." | No |
-| Alexa, chauffage salon 21 degrés | "Je ne commande que les chauffages du bureau et de la salle de bain." | No |
+| Alexa, chauffage salon 21 degrés | "Je ne commande que le chauffage du bureau et le chauffage de la salle de bain." | No |
 
 ## Spoken alerts (nobody asked)
 
 | From | When | What the Echo says |
 |---|---|---|
-| CameraBar | Once per incident, when a person, vehicle, cat or dog is first recognised, if iPhone alerts are on | "Personne détectée dans l'allée." (salon, jardin, terrasse, allée for cameras 1–4) |
-| HeaterBar | A confirmed command the heater didn't accept | "Le chauffage du bureau n'a pas répondu." |
+| CameraBar (`incident` event) | Once per incident, when a person, vehicle, cat or dog is first recognised, if iPhone alerts are on | "Personne détectée dans l'allée." (salon, jardin, terrasse, allée for cameras 1–4) |
 
 Alerts are not spoken during quiet hours (22:00–07:00) or within 30 s of the previous alert.
 Answers to questions are always spoken.
 
 ## Seeing what was heard
 
-`~/Library/Logs/AlexaBridge.log` has every sentence heard (`heard "…" -> App` or `(not for us)`),
-every answer and every alert, including the dropped ones:
+`~/Library/Logs/AlexaBridge.log` has every sentence heard with its answer (`heard "…" -> App: answer`,
+or `(not for us)`) and every alert, including the dropped ones:
 
 ```sh
-grep -E 'heard|answers:|alert' ~/Library/Logs/AlexaBridge.log
+grep -E 'heard|alert' ~/Library/Logs/AlexaBridge.log
 ```

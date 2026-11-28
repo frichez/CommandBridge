@@ -1,12 +1,15 @@
 import AppKit
 
-/// AlexaBridge: one shared Alexa link for CameraBar, PresenceBar and HeaterBar. No window, no menu bar icon.
+/// AlexaBridge: the voice of CameraBar, PresenceBar and HeaterBar on the Echo. It holds all the voice handling and
+/// talks to the apps through their general-purpose AppLink API (AppLink.swift). No window, no menu bar icon.
 ///   open build/AlexaBridge.app            run the bridge (stop it with: pkill -x AlexaBridge)
 ///   AlexaBridge say "texte"               speak on the Echo now (ignores quiet hours)
 ///   AlexaBridge heard                     last sentence the Echo heard
+///   AlexaBridge history                   the Echo's entries of the last hour
 ///   AlexaBridge devices                   Alexa devices on the account
-///   AlexaBridge ask "quoi de neuf caméras"  route a sentence to its app and print the answer (nothing is spoken)
-///   AlexaBridge alert "texte"             send an alert like an app does (quiet hours and 30 s gap apply)
+///   AlexaBridge ask "quoi de neuf caméras"  the running bridge answers a sentence as if heard (nothing is spoken)
+///   AlexaBridge alert "texte"             an alert through the running bridge (quiet hours and 30 s gap apply)
+///   AlexaBridge get PresenceBar           any app's AppLink state, as JSON
 @main @MainActor
 enum AlexaBridgeMain {
     static func main() {
@@ -40,39 +43,28 @@ enum AlexaBridgeMain {
                 print("\(DateFormatter.localizedString(from: r.time, dateStyle: .none, timeStyle: .medium))  \(r.transcript!)"
                       + (all.first?.key == r.key ? "" : "   (answered since)"))
             } else { print("nothing heard on \(cfg.device) in the last hour") }
+        case "history":  // the Echo's entries of the last hour, oldest first (key = Amazon's record key)
+            for r in try await Amazon(cfg).history().filter({ $0.device == cfg.device }).reversed() {
+                print("\(DateFormatter.localizedString(from: r.time, dateStyle: .none, timeStyle: .medium))  "
+                      + "\(r.key.split(separator: "#").dropFirst().first ?? "")  \(r.transcript ?? "(no transcript: our speech or wake word)")")
+            }
         case "devices":
             for d in try await Amazon(cfg).devices() { print(d) }
-        case "ask":
-            try await ask(cfg, arg)
+        case "ask":   // through the running bridge, exactly as a heard sentence, but nothing is spoken
+            let r = await AppLink.perform("AlexaBridge", "ask", ["text": arg], timeout: 20)
+            guard let j = r.body else { throw BridgeError("AlexaBridge: \(r.error ?? "?")") }
+            print((j["app"] as? String).map { "-> \($0): \(j["answer"] as? String ?? "")" } ?? "not for us (no keyword matched)")
         case "alert":  // as an app would: the running bridge applies quiet hours and the 30 s gap
-            Link.post(Link.say, object: "test", ["app": "test", "text": arg])
-            print(Bridge.isRunning("AlexaBridge") ? "alert sent to AlexaBridge" : "AlexaBridge is not running: nothing spoken")
+            let r = await AppLink.perform("AlexaBridge", "say", ["text": arg, "alert": true])
+            print(r.body != nil ? "alert sent to AlexaBridge" : "AlexaBridge: \(r.error ?? "?"): nothing spoken")
+        case "get":    // any app's AppLink state, as JSON
+            let r = await AppLink.get(arg)
+            guard let j = r.body else { throw BridgeError("\(arg): \(r.error ?? "?")") }
+            let d = try JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted, .sortedKeys])
+            print(String(decoding: d, as: UTF8.self))
         default:
-            throw BridgeError("unknown command \(cmd): use say, heard, devices, ask or alert")
+            throw BridgeError("unknown command \(cmd): use say, heard, history, devices, ask, alert or get")
         }
-    }
-
-    /// Same path as a heard sentence, minus Amazon: post the command and wait for the app's reply.
-    @MainActor
-    static func ask(_ cfg: Config, _ sentence: String) async throws {
-        var text = fold(sentence)
-        if text.hasPrefix("alexa ") { text.removeFirst(6) }
-        guard let app = Router(routes: cfg.routes).app(for: text) else { print("not for us (no keyword matched)"); return }
-        guard Bridge.isRunning(app) else { print("-> \(app), which is not running"); return }
-        let id = UUID().uuidString
-        let answer: String? = await withCheckedContinuation { cont in
-            var done = false
-            let obs = DistributedNotificationCenter.default().addObserver(forName: Link.reply, object: nil, queue: .main) { n in
-                guard !done, n.userInfo?["id"] as? String == id else { return }
-                done = true; cont.resume(returning: n.userInfo?["text"] as? String ?? "")
-            }
-            Link.post(Link.command, object: app, ["id": id, "text": text, "heard": sentence])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-                DistributedNotificationCenter.default().removeObserver(obs)
-                if !done { done = true; cont.resume(returning: nil) }
-            }
-        }
-        print("-> \(app): " + (answer.map { $0.isEmpty ? "(nothing to say)" : $0 } ?? "no answer within 10 s"))
     }
 
     static func runBridge() {
