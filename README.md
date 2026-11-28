@@ -12,6 +12,8 @@ pkill -x AlexaBridge    # stop it
 
 Nothing starts it automatically. If it isn't running, the three apps carry on exactly as before.
 
+Everything you can say, and what it does: [COMMANDS.md](COMMANDS.md).
+
 ## How it works
 
 - Every 10 s it reads the Echo's voice history (amazon.fr). Each new sentence goes to the app whose keyword
