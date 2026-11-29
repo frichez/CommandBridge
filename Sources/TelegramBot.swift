@@ -2,7 +2,7 @@ import Foundation
 
 /// The Telegram chat of CameraBar's alert bot, as a remote for the apps (commands in TelegramCommands.swift).
 /// The bot token and chat id are CameraBar's: `telegram_token` / `telegram_chat` in
-/// ~/Projects/home-cameras/notify/notify.json (CameraBar still sends its alerts itself).
+/// ~/Projects/CameraBar/notify/notify.json (CameraBar still sends its alerts itself).
 /// CommandBridge long-polls Telegram (getUpdates): outgoing only, nothing to open on the router. Telegram allows one
 /// reader per bot, so nothing else may poll this bot while CommandBridge runs. Only the chat in `telegram_chat` is
 /// answered; other chats are ignored, and so are commands older than 2 minutes (sent while CommandBridge wasn't
@@ -12,7 +12,7 @@ final class TelegramBot: @unchecked Sendable {
     typealias Handler = @MainActor (_ command: String, _ args: [String]) async -> Reply
 
     static let notifyFile = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Projects/home-cameras/notify/notify.json")
+        .appendingPathComponent("Projects/CameraBar/notify/notify.json")
 
     private let token: String, chat: String
     private let handler: Handler

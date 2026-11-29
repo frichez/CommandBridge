@@ -1,61 +1,152 @@
 # CommandBridge
 
-The remote of the menu bar apps CameraBar, PresenceBar and HeaterBar: by voice on the Echo, and by typed
-commands in a Telegram chat (named AlexaBridge until 2026-11-28). It is a background app with no window and no
-menu bar icon. It speaks on an Echo and listens to what the Echo heard, through the
-unofficial Alexa web API (a Swift port of adn77's `alexa_remote_control.sh` v0.23). 100% Swift, no packages.
+The remote control of the home menu bar apps: **CameraBar** (cameras and lamp), **PresenceBar** (who is home)
+and **HeaterBar** (temperatures, heaters and the salon's Nest). With it you can:
+
+- **ask the Echo** ("Alexa, qui est à la maison ?", "Alexa, chauffage salon 19 degrés"),
+- **type commands in the Telegram chat** of CameraBar's alert bot (`/photo`, `/heat salon 20`),
+- **hear the house on the Echo** without asking: a person in the driveway, someone coming home or leaving,
+  the salon's heating starting.
+
+It runs in the background, with no window and no menu bar icon. It was named AlexaBridge until 2026-11-28.
+
+## Starting and stopping
 
 ```sh
-./build.sh              # builds build/CommandBridge.app (--run to launch it)
+./build.sh                  # builds build/CommandBridge.app (--run to launch it)
 open build/CommandBridge.app
-pkill -x CommandBridge    # stop it
+pkill -x CommandBridge      # stop it
 ```
 
-Nothing starts it automatically. If it isn't running, the three apps carry on exactly as before.
+Nothing starts it automatically: open it again after a restart of the Mac. When it is off, the Echo and the
+Telegram chat simply don't answer the commands, and CameraBar, PresenceBar and HeaterBar work exactly as before
+(CameraBar keeps sending its Telegram alerts).
 
-Everything you can say, and what it does: [COMMANDS.md](COMMANDS.md).
+A command for an app works only while that app runs. Otherwise the answer says so ("CameraBar n'est pas
+lancé" on the Echo).
 
-## How it works
+## Talking to the Echo
 
-- Every 10 s it reads the Echo's voice history (amazon.fr). Each new sentence goes to the app whose keyword
-  comes **first** in it: "caméra…" → CameraBar, "chauffage…" / "température…" → HeaterBar,
-  "qui est à la maison" → PresenceBar. Other sentences are ignored. Alexa still says
-  "Je ne sais pas comment vous aider" first, then the answer is spoken.
-- **All the voice handling is here**: one file per app (`PresenceVoice.swift`, `CameraVoice.swift`,
-  `HeaterVoice.swift`, with `Speech.swift` for the French). They turn a sentence into AppLink calls to the app
-  and the JSON answer into French. The apps know nothing about voice.
-- HeaterBar commands are done at once, with no confirmation; the answer says once the heater accepted.
-- CameraBar's `incident` event becomes a spoken alert, PresenceBar's `change` event "Bienvenue …" /
-  "Au revoir …", and HeaterBar's `heating` event "Le chauffage du salon démarre …". Alerts are dropped during quiet hours and within 30 s of
-  the previous alert. Answers are always spoken.
-- If an app is not running, the Echo says "CameraBar n'est pas lancé"; if it doesn't answer, "… ne répond pas".
-- The Amazon cookies are renewed every 24 h, or when Amazon refuses them.
+Start the sentence with "Alexa" and put the subject word in it: **caméra**, **chauffage** / **température**,
+or **qui est à la maison**. The first of these words in the sentence picks the app; any other sentence is left
+to Alexa as usual.
 
-## Telegram commands
+| Say | You get |
+|---|---|
+| Alexa, quoi de neuf caméras | today's incidents and the last one |
+| Alexa, caméras en pause / caméras reprise | motion detection paused or resumed on all cameras |
+| Alexa, qui est à la maison | who is home, and who is away since when |
+| Alexa, température (or température bureau) | every room's temperature and heater, or one room's |
+| Alexa, chauffage bureau allumé / éteint | the heater switched on or off |
+| Alexa, chauffage salon 19 degrés | the target set (bureau, salle de bain, or the salon's Nest) |
 
-The chat of CameraBar's alert bot is also a remote for the three apps (`TelegramBot.swift`,
-`TelegramCommands.swift`, replies in English). Type `/` in the chat for the menu:
+Every sentence and every answer is in [COMMANDS.md](COMMANDS.md).
+
+What to expect:
+
+- The answer comes **10–15 s** after you speak. Alexa first says "Je ne sais pas comment vous aider" (it doesn't
+  know the sentence itself), then the answer follows.
+- Heater commands are done at once, with no confirmation. You hear "C'est fait : …" once the heater has accepted,
+  or "Le chauffage n'a pas accepté : …".
+- A sentence repeated within 15 s (said again while waiting) is answered once.
+
+## Typing in Telegram
+
+The chat of CameraBar's alert bot is also a remote. Type `/` for the menu; the replies are in English.
 
 | Command | Answer |
 |---|---|
-| `/photo`, `/photo 2` | CameraBar's live picture: the 4 cameras, or one camera at twice the size |
+| `/photo`, `/photo 2` | a live picture of the 4 cameras, or of one camera at twice the size |
 | `/status` | cameras, lamp, today's incidents, who is home, temperatures |
-| `/home` | who is home (PresenceBar) |
-| `/heat` | temperatures and heaters (HeaterBar) |
-| `/heat office on`, `/heat bathroom off`, `/heat salon 20` | switch a heater or set its target (salon = the Nest), at once |
-| `/lamp`, `/lamp on`, `/lamp off` | the Wi-Fi lamp, through CameraBar |
-| `/pause`, `/pause 1`, `/resume`, `/resume 1` | CameraBar's motion detection, all cameras or one |
+| `/home` | who is home |
+| `/heat` | temperatures and heaters |
+| `/heat office on`, `/heat bathroom off`, `/heat salon 20` | a heater switched, or its target set (salon = the Nest), at once |
+| `/lamp`, `/lamp on`, `/lamp off` | the Wi-Fi lamp |
+| `/pause`, `/pause 1`, `/resume`, `/resume 1` | motion detection, on all cameras or one |
+| `/help` | the list of commands |
 
-- The bot token and chat id are CameraBar's (`telegram_token`, `telegram_chat` in
-  `~/Projects/home-cameras/notify/notify.json`); CameraBar still sends its alerts itself.
-- CommandBridge long-polls Telegram: outgoing only, nothing to open on the router. Telegram allows one reader per
-  bot, so nothing else may poll it while CommandBridge runs (`notify/telegram-setup.sh` does once: stop CommandBridge
-  first).
-- Only that chat is answered; other chats are ignored and logged. Commands older than 2 minutes (sent while
-  CommandBridge was off) are dropped.
-- The commands work only while CommandBridge runs, and each app's while that app runs.
+- Only that chat is answered; messages from any other chat are ignored and logged.
+- A command sent while CommandBridge was off is dropped if it is more than 2 minutes old when CommandBridge reads it.
 
-## AppLink
+## What the Echo says by itself
+
+| When | The Echo says |
+|---|---|
+| CameraBar first recognises a person, vehicle, cat or dog (if its iPhone alerts are on) | "Personne détectée dans l'allée." |
+| PresenceBar sees someone come home or leave | "Bienvenue …" / "Au revoir …" |
+| The salon's Nest starts heating | "Le chauffage du salon démarre : 18,6 degrés, consigne 19." |
+
+- Nothing is said during the **quiet hours** (22:00–07:00).
+- Camera alerts wait 30 s after the previous alert. Greetings and the heating start don't, so a camera alert just
+  before can't swallow them.
+- Greetings come when PresenceBar notices the phone on the Wi-Fi: it checks every 5 minutes, and a phone can take
+  a minute or two to rejoin, so expect a "Bienvenue" a few minutes after someone walks in.
+- Names are said the way `spoken_names` (below) has them, e.g. a short name as the full one.
+
+## When something doesn't work
+
+The log has every sentence heard with its answer, every alert (also the ones dropped and why) and every
+Telegram command:
+
+```sh
+grep -iE 'heard|alert|telegram' ~/Library/Logs/CommandBridge.log
+```
+
+- **No answer at all:** is CommandBridge running (`pgrep -x CommandBridge`)? Was the sentence heard (`heard` below)?
+  A sentence logged as "(not for us)" had none of the subject words.
+- **"… n'est pas lancé" / "… ne répond pas":** open that app.
+- **An alert not spoken:** quiet hours, or the 30 s camera gap; the log says which.
+- **Telegram silent:** only one program may read the bot at a time; stop CommandBridge before running
+  CameraBar's `notify/telegram-setup.sh`.
+
+Test commands, run from this folder:
+
+```sh
+A=build/CommandBridge.app/Contents/MacOS/CommandBridge
+$A say "Bonjour"                  # speak on the Echo now (ignores quiet hours)
+$A heard                          # the last sentence the Echo heard
+$A history                        # the Echo's last hour: what was heard and what Alexa replied
+$A devices                        # the Alexa devices on the account
+$A ask "quoi de neuf caméras"     # what the running CommandBridge would answer (nothing is spoken)
+$A alert "Test"                   # an alert through the running CommandBridge (quiet hours and gap apply)
+$A get HeaterBar                  # an app's current state, as JSON
+$A telegram "/heat"               # what a Telegram command answers (it runs; nothing is sent to Telegram)
+```
+
+## Settings
+
+`~/.config/home-alexa/config.json` (private, chmod 600):
+
+| Key | What it sets |
+|---|---|
+| `device` | the Echo that listens and speaks ("Home Echo"). It is then recognised by its serial number, so renaming it in the Alexa app changes nothing |
+| `quiet_hours` | when alerts are not spoken ("22:00-07:00") |
+| `alert_gap_seconds` | the wait between camera alerts (30) |
+| `poll_seconds` | how often the Echo's history is read (10) |
+| `routes` | the subject words of each app (lower case, without accents) |
+| `spoken_names` | how a name from PresenceBar is said |
+| `amazon`, `locale`, `refresh_token` | the Amazon account (amazon.fr: amazon.com.be has no Alexa API) |
+
+The Telegram bot is CameraBar's: `telegram_token` and `telegram_chat` in `~/Projects/CameraBar/notify/notify.json`.
+
+The Amazon refresh token was obtained once with alexa-cookie2 (`alexa-cookie-cli`, through a local login proxy).
+It stays valid until the Amazon password changes or the device is removed from the account; a new one needs that
+tool again.
+
+## How it is built
+
+- **Echo:** the unofficial Alexa web API (a Swift port of adn77's `alexa_remote_control.sh` v0.23). Every 10 s it
+  reads the Echo's voice history and speaks through Alexa's "Speak" action. The Amazon cookies are renewed every
+  24 h, or when Amazon refuses them; they are kept in `~/.config/home-alexa/session.json` (chmod 600) and never
+  logged, nor is the token.
+- **Telegram:** long polling of the bot (`TelegramBot.swift`, `TelegramCommands.swift`): outgoing connections only,
+  nothing to open on the router.
+- **All the command handling is here**, one file per app (`CameraVoice.swift`, `PresenceVoice.swift`,
+  `HeaterVoice.swift`, with `Speech.swift` for the French, and `TelegramCommands.swift`). They turn a command into
+  AppLink calls and the answers into French or English. The apps know nothing about voice or Telegram.
+- 100% Swift, no packages.
+
+### AppLink
 
 A small general-purpose API between the apps on this Mac, over distributed notifications: no ports, no server.
 `Sources/AppLink.swift` is the master copy; the same file is in CameraBar, PresenceBar and HeaterBar.
@@ -67,36 +158,9 @@ A small general-purpose API between the apps on this Mac, over distributed notif
 | `AppLink.send(event: "incident", body)` | an event for whoever listens; `AppLink.onEvent(from:)` receives them |
 | `AppLink.serve(get:perform:)` | how an app offers its state and actions |
 
-Every answer has `"api": 1`. If the other app isn't running, a call fails at once with "not running", so
-nothing waits. What each app offers is in its README ("API"). CommandBridge itself offers `get` (its status)
-and `do say {"text", "alert"}` so any app can speak on the Echo.
+Every answer has `"api": 1`. If the other app isn't running, a call fails at once with "not running", so nothing
+waits. What each app offers is in its README ("API"). CommandBridge itself offers `get` (its status) and
+`do say {"text", "alert"}`, so any app can speak on the Echo.
 
 Each notification is `be.home.applink.request` (object: the target app), `.response` (object: the requester,
 `app.pid`) or `.event` (object: the source app). Arguments and answers travel as JSON strings.
-
-## Files
-
-- `~/.config/home-alexa/config.json` (chmod 600): `refresh_token`, `amazon` (amazon.fr; amazon.com.be has
-  no Alexa API), `device` ("Home Echo"; the Echo is then recognised by its serial number, so a later rename in the Alexa app changes nothing), `locale`, `quiet_hours` ("22:00-07:00"), `poll_seconds`,
-  `alert_gap_seconds`, `routes` (app + keywords, lower case without accents), `spoken_names`
-  (how a name from PresenceBar is said, e.g. a short name to the full one).
-- `~/.config/home-alexa/session.json` (chmod 600): cookies, customer id, device ids.
-- `~/Library/Logs/CommandBridge.log`. The token and cookies are never logged.
-
-The refresh token was obtained once with alexa-cookie2 (`alexa-cookie-cli`, through a local login proxy).
-It stays valid until the Amazon password changes or the device is removed from the account. A new one needs
-that tool again.
-
-## Test commands
-
-```sh
-A=build/CommandBridge.app/Contents/MacOS/CommandBridge
-$A say "Bonjour"                  # speak now (ignores quiet hours)
-$A heard                          # last sentence the Echo heard
-$A history                        # the Echo's entries of the last hour, with their record keys
-$A devices                        # Alexa devices on the account
-$A ask "quoi de neuf caméras"     # the running bridge answers as if heard (nothing spoken)
-$A alert "Test"                   # an alert through the running bridge (quiet hours, 30 s gap)
-$A get HeaterBar                  # any app's AppLink state, as JSON
-$A telegram "/heat"               # what a Telegram command answers (it runs; nothing is sent to Telegram)
-```
