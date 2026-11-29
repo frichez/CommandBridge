@@ -1,7 +1,7 @@
 import AppKit
 
 /// The background service: polls the Echo's voice history, routes what was said to an app, speaks the apps' replies
-/// and alerts. Alerts (unsolicited) respect the quiet hours and are spaced by at least alertGapSeconds; replies always speak.
+/// and alerts; starts the Telegram commands (TelegramBot.swift). Alerts (unsolicited) respect the quiet hours and are spaced by at least alertGapSeconds; replies always speak.
 @MainActor
 final class Bridge {
     private let cfg: Config
@@ -18,13 +18,14 @@ final class Bridge {
     private var presenceChanges: [[String: Any]] = []
     private let camera = CameraVoice()
     private let heater = HeaterVoice()
+    private var telegram: TelegramBot?  // the Telegram chat's commands (TelegramCommands.swift)
 
     init(_ cfg: Config) {
         self.cfg = cfg; amazon = Amazon(cfg); router = Router(routes: cfg.routes)
     }
 
     func start() {
-        Log.write("AlexaBridge started: \(cfg.device) on \(cfg.amazon), history every \(Int(cfg.pollSeconds)) s, "
+        Log.write("CommandBridge started: \(cfg.device) on \(cfg.amazon), history every \(Int(cfg.pollSeconds)) s, "
                   + "quiet hours \(cfg.quietText), routes: " + cfg.routes.map { "\($0.app) \($0.keywords)" }.joined(separator: "; "))
         // Events from the apps that are worth saying.
         AppLink.onEvent(from: "CameraBar") { [weak self] _, type, body in
@@ -47,7 +48,7 @@ final class Bridge {
             guard type == "heating", let text = HeaterVoice.heatingAlert(body) else { return }
             self?.alert(from: "HeaterBar", text, gap: false)
         }
-        // AlexaBridge's own AppLink API: any app may ask it to speak; "ask" answers a sentence without speaking (tests).
+        // CommandBridge's own AppLink API: any app may ask it to speak; "ask" answers a sentence without speaking (tests).
         AppLink.serve(get: { [weak self] _ in self?.status() ?? [:] }, perform: { [weak self] action, args, reply in
             guard let self else { return reply(.failed("not ready")) }
             let text = args["text"] as? String ?? ""
@@ -62,6 +63,8 @@ final class Bridge {
             }
         })
         Task { await pollLoop() }
+        telegram = TelegramBot(menu: TelegramCommands.menu) { cmd, args in await TelegramCommands.run(cmd, args) }
+        if let telegram { telegram.start() } else { Log.write("Telegram commands: off (no bot in \(TelegramBot.notifyFile.path))") }
     }
 
     private func status() -> [String: Any] {

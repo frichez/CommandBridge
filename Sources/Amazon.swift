@@ -13,7 +13,7 @@ final class Amazon: NSObject, URLSessionTaskDelegate {
     private var customerId = "", deviceType = "", serial = ""
     private var activityCSRF: String?
     private static let lifetime: TimeInterval = 24 * 3600
-    private static let browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AlexaBridge/1.0"
+    private static let browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CommandBridge/1.0"
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false; c.httpCookieAcceptPolicy = .never
@@ -131,7 +131,7 @@ final class Amazon: NSObject, URLSessionTaskDelegate {
         // By name, else by the serial known from before (the Echo was renamed in the Alexa app).
         guard let d = list.first(where: { $0["accountName"] as? String == cfg.device })
                 ?? list.first(where: { !serial.isEmpty && $0["serialNumber"] as? String == serial }) else {
-            throw BridgeError("device \"\(cfg.device)\" not found; try: AlexaBridge devices")
+            throw BridgeError("device \"\(cfg.device)\" not found; try: CommandBridge devices")
         }
         if let name = d["accountName"] as? String, name != cfg.device {
             Log.write("the Echo is now called \"\(name)\" (config.json says \"\(cfg.device)\"): using it by its serial number")

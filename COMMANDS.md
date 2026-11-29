@@ -1,12 +1,15 @@
 # Alexa commands
 
-Everything the Echo (Home Echo) understands through AlexaBridge, and what each one does.
+Everything the Echo (Home Echo) understands through CommandBridge, and what each one does.
 Say "Alexa, …" and wait about 10–15 s. Alexa first says "Je ne sais pas comment vous aider",
 then the answer comes.
 
-All of it is in AlexaBridge: `Sources/PresenceVoice.swift`, `CameraVoice.swift`, `HeaterVoice.swift`
+All of it is in CommandBridge: `Sources/PresenceVoice.swift`, `CameraVoice.swift`, `HeaterVoice.swift`
 (and `Speech.swift`), which call the apps' AppLink API. Keep this file up to date whenever those files
 or the keywords in `~/.config/home-alexa/config.json` change.
+
+The same apps also take typed commands in the Telegram chat (`/photo`, `/status`, `/heat office on`, …):
+see "Telegram commands" in [README.md](README.md).
 
 ## Which app gets the sentence
 
@@ -83,9 +86,9 @@ Answers to questions are always spoken.
 
 ## Seeing what was heard
 
-`~/Library/Logs/AlexaBridge.log` has every sentence heard with its answer (`heard "…" -> App: answer`,
+`~/Library/Logs/CommandBridge.log` has every sentence heard with its answer (`heard "…" -> App: answer`,
 or `(not for us)`) and every alert, including the dropped ones:
 
 ```sh
-grep -E 'heard|alert' ~/Library/Logs/AlexaBridge.log
+grep -E 'heard|alert' ~/Library/Logs/CommandBridge.log
 ```

@@ -67,9 +67,9 @@ struct BridgeError: Error, CustomStringConvertible {
     init(_ d: String) { description = d }
 }
 
-/// ~/Library/Logs/AlexaBridge.log (also printed). Never put the token or cookies in here.
+/// ~/Library/Logs/CommandBridge.log (also printed). Never put the token or cookies in here.
 enum Log {
-    static let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/AlexaBridge.log")
+    static let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/CommandBridge.log")
     private static let time: DateFormatter = {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm:ss"; return f
     }()
