@@ -11,6 +11,9 @@ import AppKit
 ///   CommandBridge alert "texte"             an alert through the running bridge (quiet hours and 30 s gap apply)
 ///   CommandBridge get PresenceBar           any app's AppLink state, as JSON
 ///   CommandBridge telegram "/heat office on"  what a Telegram command would answer (runs it; nothing is sent)
+///   CommandBridge test-alert [seconds]      a test photo alert in the Telegram chat, sent the way CameraBar does
+///                                           (the live picture through the running bridge; wait to lock the phone);
+///                                           its buttons act on today's latest incident with a person or vehicle
 @main @MainActor
 enum CommandBridgeMain {
     static func main() {
@@ -73,9 +76,30 @@ enum CommandBridgeMain {
                 let out = FileManager.default.temporaryDirectory.appendingPathComponent("telegram-photo.jpg")
                 try jpeg.write(to: out)
                 print("photo (\(jpeg.count / 1024) KB) saved to \(out.path)\ncaption: \(caption)")
+            case .video(let mp4, let caption):
+                let out = FileManager.default.temporaryDirectory.appendingPathComponent("telegram-video.mp4")
+                try mp4.write(to: out)
+                print("video (\(mp4.count / 1024) KB) saved to \(out.path)\ncaption: \(caption)")
             }
+        case "test-alert":  // the live camera picture as an alert, through the running bridge, like CameraBar's
+            if let s = Double(arg), s > 0 { print("sending in \(Int(s)) s - lock your phone now"); try await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+            let p = await AppLink.perform("CameraBar", "photo")
+            guard let path = p.body?["file"] as? String, URL(fileURLWithPath: path).lastPathComponent.hasPrefix("camerabar-photo-")
+            else { throw BridgeError("CameraBar: \(p.error ?? "no picture")") }
+            let alert = FileManager.default.temporaryDirectory.appendingPathComponent("camerabar-alert-test-\(UUID().uuidString).jpg")
+            try FileManager.default.moveItem(at: URL(fileURLWithPath: path), to: alert)
+            let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+            // its buttons act on today's latest incident with a person or vehicle, if any
+            let today = (await AppLink.get("CameraBar")).body?["incidents_today"] as? [[String: Any]] ?? []
+            let incident = today.last { $0["real"] as? Bool == true }?["id"] as? String
+            var a: [String: Any] = ["file": alert.path, "title": "Motion: Test", "text": "Test alert at \(time)"
+                                    + (incident.map { "\nButtons: today's incident at \($0.split(separator: "_")[1].replacingOccurrences(of: "-", with: ":"))" } ?? "")]
+            if let incident { a["incident"] = incident; print("its buttons act on \(incident)") }
+            let r = await AppLink.perform("CommandBridge", "alert", a, timeout: 45)
+            if r.body == nil { try? FileManager.default.removeItem(at: alert) }
+            print(r.body != nil ? "test alert sent to Telegram" : "CommandBridge: \(r.error ?? "?")")
         default:
-            throw BridgeError("unknown command \(cmd): use say, heard, history, devices, ask, alert, get or telegram")
+            throw BridgeError("unknown command \(cmd): use say, heard, history, devices, ask, alert, get, telegram or test-alert")
         }
     }
 

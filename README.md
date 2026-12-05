@@ -4,7 +4,9 @@ The remote control of the home menu bar apps: **CameraBar** (cameras and lamp), 
 and **HeaterBar** (temperatures, heaters and the salon's Nest). With it you can:
 
 - **ask the Echo** ("Alexa, qui est à la maison ?", "Alexa, chauffage salon 19 degrés"),
-- **type commands in the Telegram chat** of CameraBar's alert bot (`/photo`, `/heat salon 20`),
+- **get the camera alerts on your phone**: when CameraBar sees a person or a vehicle, CommandBridge sends its
+  picture to your Telegram chat,
+- **type commands in that Telegram chat** (`/photo`, `/heat salon 20`),
 - **hear the house on the Echo** without asking: a person in the driveway, someone coming home or leaving,
   the salon's heating starting.
 
@@ -19,8 +21,9 @@ pkill -x CommandBridge      # stop it
 ```
 
 Nothing starts it automatically: open it again after a restart of the Mac. When it is off, the Echo and the
-Telegram chat simply don't answer the commands, and CameraBar, PresenceBar and HeaterBar work exactly as before
-(CameraBar keeps sending its Telegram alerts).
+Telegram chat don't answer, and **no camera alerts reach your phone**. CameraBar, PresenceBar and HeaterBar
+otherwise work as before: CameraBar keeps recording, and tries the alert again at the next motion of the same
+incident.
 
 A command for an app works only while that app runs. Otherwise the answer says so ("CameraBar n'est pas
 lancé" on the Echo).
@@ -28,7 +31,7 @@ lancé" on the Echo).
 ## Talking to the Echo
 
 Start the sentence with "Alexa" and put the subject word in it: **caméra**, **chauffage** / **température**,
-or **qui est à la maison**. The first of these words in the sentence picks the app; any other sentence is left
+**qui est à la maison**, or **statut** / **bilan** for all of it. The first of these words in the sentence picks the app; any other sentence is left
 to Alexa as usual.
 
 | Say | You get |
@@ -36,6 +39,7 @@ to Alexa as usual.
 | Alexa, quoi de neuf caméras | today's incidents and the last one |
 | Alexa, caméras en pause / caméras reprise | motion detection paused or resumed on all cameras |
 | Alexa, qui est à la maison | who is home, and who is away since when |
+| Alexa, statut maison (or bilan) | who is home, the cameras and today's incidents, the temperatures |
 | Alexa, température (or température bureau) | every room's temperature and heater, or one room's |
 | Alexa, chauffage bureau allumé / éteint | the heater switched on or off |
 | Alexa, chauffage salon 19 degrés | the target set (bureau, salle de bain, or the salon's Nest) |
@@ -50,14 +54,34 @@ What to expect:
   or "Le chauffage n'a pas accepté : …".
 - A sentence repeated within 15 s (said again while waiting) is answered once.
 
+## Camera alerts in Telegram
+
+When CameraBar recognises a person or a vehicle, you get one Telegram message per incident, for example
+"Person: Driveway", with the time and the picture. CameraBar decides when to alert (and has the on/off switch);
+CommandBridge sends it, with two buttons under the picture:
+
+- **▶️ Video**: the incident's video, as an answer to the alert. While the incident is still being filmed, a notice
+  says so and the video comes when it ends.
+- **🚫 False alarm**: CameraBar keeps the incident as a false alarm (an example for tuning the detection). The
+  button becomes "✅ False alarm (tap to undo)".
+
+Set the bot up once:
+
+1. In Telegram, talk to **@BotFather**, send `/newbot` and pick a name.
+2. Quit CommandBridge (`pkill -x CommandBridge`), then run `./telegram-setup.sh` in a terminal. Paste the bot's
+   token when asked (it isn't shown), then send your bot a message.
+3. Start CommandBridge again and test: `build/CommandBridge.app/Contents/MacOS/CommandBridge test-alert 30` sends
+   the live camera picture as an alert in 30 seconds, which gives you time to lock your phone.
+
 ## Typing in Telegram
 
-The chat of CameraBar's alert bot is also a remote. Type `/` for the menu; the replies are in English.
+The same chat is also a remote. Type `/` for the menu; the replies are in English.
 
 | Command | Answer |
 |---|---|
 | `/photo`, `/photo 2` | a live picture of the 4 cameras, or of one camera at twice the size |
-| `/status` | cameras, lamp, today's incidents, who is home, temperatures |
+| `/status` | cameras, lamp, today's incidents (a false alarm says so), who is home, temperatures |
+| `/video` | the video of the latest incident with a person or vehicle (for another one, its alert's Video button) |
 | `/home` | who is home |
 | `/heat` | temperatures and heaters |
 | `/heat office on`, `/heat bathroom off`, `/heat salon 20` | a heater switched, or its target set (salon = the Nest), at once |
@@ -96,8 +120,10 @@ grep -iE 'heard|alert|telegram' ~/Library/Logs/CommandBridge.log
   A sentence logged as "(not for us)" had none of the subject words.
 - **"… n'est pas lancé" / "… ne répond pas":** open that app.
 - **An alert not spoken:** quiet hours, or the 30 s camera gap; the log says which.
+- **No camera alert on the phone:** is CommandBridge running? CameraBar's log (`events/watch.log`) says
+  "notification failed: CommandBridge is not running" when it wasn't.
 - **Telegram silent:** only one program may read the bot at a time; stop CommandBridge before running
-  CameraBar's `notify/telegram-setup.sh`.
+  `./telegram-setup.sh`.
 
 Test commands, run from this folder:
 
@@ -111,6 +137,8 @@ $A ask "quoi de neuf caméras"     # what the running CommandBridge would answer
 $A alert "Test"                   # an alert through the running CommandBridge (quiet hours and gap apply)
 $A get HeaterBar                  # an app's current state, as JSON
 $A telegram "/heat"               # what a Telegram command answers (it runs; nothing is sent to Telegram)
+$A test-alert 30                  # a real test alert in the Telegram chat, in 30 s (CameraBar must run); its
+                                  # buttons act on today's latest incident with a person or vehicle
 ```
 
 ## Settings
@@ -127,7 +155,8 @@ $A telegram "/heat"               # what a Telegram command answers (it runs; no
 | `spoken_names` | how a name from PresenceBar is said |
 | `amazon`, `locale`, `refresh_token` | the Amazon account (amazon.fr: amazon.com.be has no Alexa API) |
 
-The Telegram bot is CameraBar's: `telegram_token` and `telegram_chat` in `~/Projects/CameraBar/notify/notify.json`.
+`~/.config/home-alexa/telegram.json` (private, chmod 600): the Telegram bot, `telegram_token` and `telegram_chat`,
+written by `./telegram-setup.sh`. Until 29/11 they were in CameraBar's `notify/notify.json`.
 
 The Amazon refresh token was obtained once with alexa-cookie2 (`alexa-cookie-cli`, through a local login proxy).
 It stays valid until the Amazon password changes or the device is removed from the account; a new one needs that
@@ -140,7 +169,11 @@ tool again.
   24 h, or when Amazon refuses them; they are kept in `~/.config/home-alexa/session.json` (chmod 600) and never
   logged, nor is the token.
 - **Telegram:** long polling of the bot (`TelegramBot.swift`, `TelegramCommands.swift`): outgoing connections only,
-  nothing to open on the router.
+  nothing to open on the router. CameraBar's alerts come as `do CommandBridge alert {"file", "title", "text",
+  "incident"}`: the picture is a temporary `camerabar-alert-*.jpg` that CommandBridge sends as a photo and deletes;
+  the answer tells CameraBar whether Telegram took it. The buttons are an inline keyboard whose data is `v:`, `f:`
+  or `u:` (undo) + the incident id; a tap comes back as a `callback_query` and turns into `do CameraBar video` or
+  `false_alarm`.
 - **All the command handling is here**, one file per app (`CameraVoice.swift`, `PresenceVoice.swift`,
   `HeaterVoice.swift`, with `Speech.swift` for the French, and `TelegramCommands.swift`). They turn a command into
   AppLink calls and the answers into French or English. The apps know nothing about voice or Telegram.
@@ -159,8 +192,9 @@ A small general-purpose API between the apps on this Mac, over distributed notif
 | `AppLink.serve(get:perform:)` | how an app offers its state and actions |
 
 Every answer has `"api": 1`. If the other app isn't running, a call fails at once with "not running", so nothing
-waits. What each app offers is in its README ("API"). CommandBridge itself offers `get` (its status) and
-`do say {"text", "alert"}`, so any app can speak on the Echo.
+waits. What each app offers is in its README ("API"). CommandBridge itself offers `get` (its status),
+`do say {"text", "alert"}`, so any app can speak on the Echo, and `do alert {"file", "title", "text", "incident"}`,
+which sends a CameraBar alert picture to the Telegram chat, with its Video and False alarm buttons.
 
 Each notification is `be.home.applink.request` (object: the target app), `.response` (object: the requester,
 `app.pid`) or `.event` (object: the source app). Arguments and answers travel as JSON strings.

@@ -9,6 +9,11 @@ struct CameraVoice {
         [1: "dans le salon", 2: "au jardin", 3: "sur la terrasse", 4: "dans l'allée"][cam] ?? "caméra \(cam)"
     }
 
+    /// "du salon", "du jardin", "de la terrasse", "de l'allée" (for "Caméra du salon en pause").
+    static func room(_ cam: Int) -> String {
+        [1: "du salon", 2: "du jardin", 3: "de la terrasse", 4: "de l'allée"][cam] ?? "\(cam)"
+    }
+
     private static let order = ["person", "vehicle", "cat", "dog"]
     private static let noun = ["person": "personne", "vehicle": "véhicule", "cat": "chat", "dog": "chien"]
 
@@ -38,6 +43,13 @@ struct CameraVoice {
         let what = order.filter { k in found.contains { $0.hasPrefix(k) } }.map { noun[$0]! }
         return "\(real.count) incident\(real.count > 1 ? "s" : "") aujourd'hui. Dernier à \(t.prefix(2)) heures \(t.dropFirst(3).prefix(2)) : "
             + "\(what.isEmpty ? "mouvement" : what.joined(separator: " et ")) \(place(last["camera"] as? Int ?? 0))."
+    }
+
+    /// CameraBar's "picture" event when lost -> "Les caméras n'ont plus d'image depuis 2 minutes."
+    static func pictureLost(_ body: [String: Any]) -> String {
+        if body["why"] as? String == "no_picture" { return "Les caméras n'ont plus d'image : le boîtier des caméras est éteint." }
+        let minutes = max(1, (body["seconds"] as? Int ?? 120) / 60)
+        return "Les caméras n'ont plus d'image depuis \(minutes) minute\(minutes > 1 ? "s" : "")."
     }
 
     /// CameraBar's "incident" event -> "Personne détectée dans l'allée.", or nil when not to be said

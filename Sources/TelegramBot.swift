@@ -1,21 +1,26 @@
 import Foundation
 
-/// The Telegram chat of CameraBar's alert bot, as a remote for the apps (commands in TelegramCommands.swift).
-/// The bot token and chat id are CameraBar's: `telegram_token` / `telegram_chat` in
-/// ~/Projects/CameraBar/notify/notify.json (CameraBar still sends its alerts itself).
+/// The Telegram bot: CameraBar's photo alerts (sendAlert, asked through AppLink) and the chat's commands for the
+/// apps (TelegramCommands.swift). Bot token and chat id: `telegram_token` / `telegram_chat` in
+/// ~/.config/home-alexa/telegram.json (chmod 600; until 29/11 in CameraBar's notify/notify.json).
 /// CommandBridge long-polls Telegram (getUpdates): outgoing only, nothing to open on the router. Telegram allows one
 /// reader per bot, so nothing else may poll this bot while CommandBridge runs. Only the chat in `telegram_chat` is
 /// answered; other chats are ignored, and so are commands older than 2 minutes (sent while CommandBridge wasn't
 /// running). The URLs hold the bot token: never log them.
+/// Each alert has two buttons (inline keyboard): **Video** and **False alarm**; a tap comes as a callback_query
+/// whose data is "v:", "f:" (mark) or "u:" (undo) + the incident id (TelegramCommands.button).
 final class TelegramBot: @unchecked Sendable {
-    enum Reply: Sendable { case text(String), photo(Data, caption: String) }
+    enum Reply: Sendable { case text(String), photo(Data, caption: String), video(Data, caption: String) }
     typealias Handler = @MainActor (_ command: String, _ args: [String]) async -> Reply
+    /// A tap on an alert's button: what to answer (`answer` stops the button's spinner, with a short notice or not)
+    struct Tap: Sendable { let query: String, message: Int, bot: TelegramBot }
+    typealias ButtonHandler = @MainActor (_ kind: String, _ incident: String, _ tap: Tap) async -> Void
 
-    static let notifyFile = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Projects/CameraBar/notify/notify.json")
+    static let settingsFile = Config.folder.appendingPathComponent("telegram.json")
 
     private let token: String, chat: String
     private let handler: Handler
+    private let buttons: ButtonHandler
     private let session: URLSession
     private let sendQueue = DispatchQueue(label: "telegram.send")
     private let menu: [(String, String)]
@@ -23,16 +28,16 @@ final class TelegramBot: @unchecked Sendable {
     private let lock = NSLock()
     private var lastError: String?
 
-    /// nil when notify.json has no Telegram bot.
-    init?(menu: [(String, String)], handler: @escaping Handler) {
-        guard let d = try? Data(contentsOf: Self.notifyFile),
+    /// nil when telegram.json has no bot.
+    init?(menu: [(String, String)], handler: @escaping Handler, buttons: @escaping ButtonHandler) {
+        guard let d = try? Data(contentsOf: Self.settingsFile),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
         let text = { (k: String) -> String? in
             if let n = j[k] as? NSNumber { return n.stringValue }  // a chat id may be written as a number
             return (j[k] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
         guard let token = text("telegram_token"), let chat = text("telegram_chat") else { return nil }
-        self.token = token; self.chat = chat; self.menu = menu; self.handler = handler
+        self.token = token; self.chat = chat; self.menu = menu; self.handler = handler; self.buttons = buttons
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 70
         session = URLSession(configuration: c)
@@ -47,7 +52,7 @@ final class TelegramBot: @unchecked Sendable {
         Log.write("Telegram commands: on (" + menu.map { "/\($0.0)" }.joined(separator: " ") + ")")
         var failures = 0
         while true {
-            guard let r = call("getUpdates", ["offset": offset, "timeout": 50, "allowed_updates": ["message"]],
+            guard let r = call("getUpdates", ["offset": offset, "timeout": 50, "allowed_updates": ["message", "callback_query"]],
                                timeout: 65),
                   r["ok"] as? Bool == true, let updates = r["result"] as? [[String: Any]] else {
                 failures += 1
@@ -58,7 +63,7 @@ final class TelegramBot: @unchecked Sendable {
             failures = 0
             for u in updates {
                 if let id = (u["update_id"] as? NSNumber)?.int64Value { offset = max(offset, id + 1) }
-                handle(u["message"] as? [String: Any])
+                if let q = u["callback_query"] as? [String: Any] { handleTap(q) } else { handle(u["message"] as? [String: Any]) }
             }
         }
     }
@@ -83,13 +88,82 @@ final class TelegramBot: @unchecked Sendable {
         }
     }
 
+    private func handleTap(_ q: [String: Any]) {
+        guard let id = q["id"] as? String else { return }
+        let msg = q["message"] as? [String: Any]
+        guard let from = (msg?["chat"] as? [String: Any])?["id"] as? NSNumber, from.stringValue == chat,
+              let message = (msg?["message_id"] as? NSNumber)?.intValue, let data = q["data"] as? String,
+              let colon = data.firstIndex(of: ":"), case let incident = String(data[data.index(after: colon)...]),
+              Self.isIncidentID(incident) else {
+            answer(Tap(query: id, message: 0, bot: self), nil)
+            Log.write("Telegram: ignored a button from another chat or an unknown one"); return
+        }
+        let kind = String(data[..<colon])
+        Log.write("Telegram: button \(["v": "Video", "f": "False alarm", "u": "False alarm undo"][kind] ?? kind) for \(incident)")
+        let buttons = buttons, tap = Tap(query: id, message: message, bot: self)
+        Task { @MainActor in await buttons(kind, incident, tap) }
+    }
+
+    /// "2026-11-30/incident_07-18-38_cam4": CameraBar's name for an incident (its folder).
+    static func isIncidentID(_ s: String) -> Bool {
+        s.range(of: #"^\d{4}-\d{2}-\d{2}/incident_\d{2}-\d{2}-\d{2}_cam\d$"#, options: .regularExpression) != nil
+    }
+
+    /// An alert's buttons: Video, and False alarm (or its undo once marked).
+    static func keyboard(_ incident: String, falseAlarm: Bool) -> [String: Any] {
+        ["inline_keyboard": [[
+            ["text": "▶️ Video", "callback_data": "v:\(incident)"],
+            falseAlarm ? ["text": "✅ False alarm (tap to undo)", "callback_data": "u:\(incident)"]
+                       : ["text": "🚫 False alarm", "callback_data": "f:\(incident)"],
+        ]]]
+    }
+
+    /// Stops a button's spinner; `text` shows briefly at the top of the chat.
+    func answer(_ tap: Tap, _ text: String?) {
+        sendQueue.async { [self] in
+            var p: [String: Any] = ["callback_query_id": tap.query]
+            if let text { p["text"] = text }
+            _ = call("answerCallbackQuery", p)
+        }
+    }
+
+    /// The alert's buttons after a False alarm tap.
+    func setButtons(_ tap: Tap, incident: String, falseAlarm: Bool) {
+        sendQueue.async { [self] in
+            _ = call("editMessageReplyMarkup", ["chat_id": chat, "message_id": tap.message,
+                                                "reply_markup": Self.keyboard(incident, falseAlarm: falseAlarm)])
+        }
+    }
+
     // MARK: Bot API
 
-    func send(_ reply: Reply) {
+    /// A camera alert: the photo with the title in bold. `done` gets nil when Telegram took it, else the reason.
+    func sendAlert(_ jpeg: Data, title: String, text: String, filename: String, incident: String?,
+                   done: @escaping @Sendable (String?) -> Void) {
+        let esc = { (s: String) in s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;") }
         sendQueue.async { [self] in
+            let r = sendMedia("sendPhoto", field: "photo", jpeg, type: "image/jpeg", filename: filename,
+                              caption: "<b>\(esc(title))</b>\n\(esc(text))", html: true,
+                              markup: incident.map { Self.keyboard($0, falseAlarm: false) })
+            done(r == nil ? "network error" : r?["ok"] as? Bool == true ? nil : (r?["description"] as? String ?? "refused"))
+        }
+    }
+
+    /// `replyTo`: shown as an answer to that message (an alert, for its video).
+    func send(_ reply: Reply, replyTo: Int? = nil) {
+        sendQueue.async { [self] in
+            var text = ["chat_id": chat] as [String: Any]
+            if let replyTo { text["reply_parameters"] = ["message_id": replyTo] }
             switch reply {
-            case .text(let t): _ = call("sendMessage", ["chat_id": chat, "text": t])
+            case .text(let t): text["text"] = t; _ = call("sendMessage", text)
             case .photo(let jpeg, let caption): _ = sendPhoto(jpeg, caption: caption)
+            case .video(let mp4, let caption):
+                if sendMedia("sendVideo", field: "video", mp4, type: "video/mp4", filename: "incident.mp4",
+                             caption: caption, timeout: 180, replyTo: replyTo)?["ok"] as? Bool != true {
+                    text["text"] = "The video could not be sent (\(mp4.count / 1024) KB)."
+                    _ = call("sendMessage", text)
+                }
             }
         }
     }
@@ -103,23 +177,35 @@ final class TelegramBot: @unchecked Sendable {
         return perform(req, method)
     }
 
-    private func sendPhoto(_ jpeg: Data, caption: String) -> [String: Any]? {
-        let boundary = "alexabridge-\(UUID().uuidString)"
+    private func sendPhoto(_ jpeg: Data, caption: String, html: Bool = false,
+                           filename: String = "cameras.jpg") -> [String: Any]? {
+        sendMedia("sendPhoto", field: "photo", jpeg, type: "image/jpeg", filename: filename, caption: caption, html: html)
+    }
+
+    /// A file upload (multipart): sendPhoto with "photo", sendVideo with "video" (bots may send up to 50 MB).
+    private func sendMedia(_ method: String, field file: String, _ bytes: Data, type: String, filename: String,
+                           caption: String, html: Bool = false, timeout: TimeInterval = 30,
+                           markup: [String: Any]? = nil, replyTo: Int? = nil) -> [String: Any]? {
+        let boundary = "commandbridge-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
         }
         field("chat_id", chat)
         field("caption", caption)
-        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"cameras.jpg\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
-        body.append(jpeg)
+        if html { field("parse_mode", "HTML") }
+        if file == "video" { field("supports_streaming", "true") }
+        if let markup, let j = try? JSONSerialization.data(withJSONObject: markup) { field("reply_markup", String(decoding: j, as: UTF8.self)) }
+        if let replyTo { field("reply_parameters", "{\"message_id\":\(replyTo)}") }
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file)\"; filename=\"\(filename)\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: \(type)\r\n\r\n".data(using: .utf8)!)
+        body.append(bytes)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-        var req = URLRequest(url: URL(string: "https://api.telegram.org/bot\(token)/sendPhoto")!, timeoutInterval: 30)
+        var req = URLRequest(url: URL(string: "https://api.telegram.org/bot\(token)/\(method)")!, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
-        return perform(req, "sendPhoto")
+        return perform(req, method)
     }
 
     /// Runs the request; logs a failure once (not again until it changes), never the URL.

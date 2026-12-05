@@ -4,6 +4,8 @@ import Foundation
 /// Like the voice files, they only turn a command into AppLink calls and the JSON answers into text.
 ///   /photo [1-4]   CameraBar's live picture: all 4 cameras, or one bigger
 ///   /status        cameras, lamp, today's incidents, who is home, temperatures
+///   /video         the video of the latest incident with a person or vehicle
+///   the buttons under each alert (button): Video, and False alarm (CameraBar keeps it as an example)
 ///   /home          who is home (PresenceBar)
 ///   /heat          temperatures; /heat office on|off, /heat bathroom 22, /heat salon 20 (the Nest)
 ///   /lamp [on|off] the Wi-Fi lamp (through CameraBar)
@@ -13,6 +15,7 @@ enum TelegramCommands {
     static let menu: [(String, String)] = [
         ("photo", "Picture of the 4 cameras (/photo 2: one camera)"),
         ("status", "Cameras, lamp, incidents, who is home, temperatures"),
+        ("video", "Video of the latest incident (or tap Video under an alert)"),
         ("home", "Who is home"),
         ("heat", "Temperatures; /heat office on, /heat salon 20"),
         ("lamp", "Lamp state; /lamp on, /lamp off"),
@@ -28,6 +31,7 @@ enum TelegramCommands {
     static func run(_ cmd: String, _ args: [String]) async -> TelegramBot.Reply {
         switch cmd {
         case "photo", "pic", "picture": return await photo(args)
+        case "video", "clip": return await video(args)
         case "status": return .text(await status())
         case "cameras", "cams": return .text(await cameras())
         case "home", "who": return .text(await home())
@@ -54,6 +58,41 @@ enum TelegramCommands {
         defer { try? FileManager.default.removeItem(at: url) }  // CameraBar's temporary picture, used once
         guard let jpeg = try? Data(contentsOf: url) else { return .text("CameraBar's picture could not be read.") }
         return .photo(jpeg, caption: j["caption"] as? String ?? "")
+    }
+
+    private static func video(_ args: [String]) async -> TelegramBot.Reply {
+        guard args.isEmpty else { return .text("Use /video for the latest incident, or tap Video under an alert.") }
+        return videoReply(await AppLink.perform("CameraBar", "video"))
+    }
+
+    /// A tap on an alert's button (TelegramBot.keyboard): "v" Video, "f" False alarm, "u" its undo.
+    static func button(_ kind: String, _ incident: String, _ tap: TelegramBot.Tap) async {
+        let bot = tap.bot
+        switch kind {
+        case "v":
+            var r = await AppLink.perform("CameraBar", "video", ["incident": incident])
+            if r.body?["still_filming"] as? Bool == true {
+                bot.answer(tap, "Still filming: the video comes when the incident ends (60 s after the last motion).")
+                r = await AppLink.perform("CameraBar", "video", ["incident": incident, "wait": true], timeout: 21 * 60)
+            } else { bot.answer(tap, nil) }
+            bot.send(videoReply(r), replyTo: tap.message)
+        case "f", "u":
+            let r = await AppLink.perform("CameraBar", "false_alarm", ["incident": incident, "false": kind == "f", "why": "Telegram"])
+            guard let on = r.body?["false_alarm"] as? Bool else { return bot.answer(tap, problem("CameraBar", r.error)) }
+            bot.answer(tap, on ? "Marked as a false alarm: CameraBar keeps it as an example." : "No longer a false alarm.")
+            bot.setButtons(tap, incident: incident, falseAlarm: on)
+        default: bot.answer(tap, nil)
+        }
+    }
+
+    private static func videoReply(_ r: AppLink.Response) -> TelegramBot.Reply {
+        guard let j = r.body, let path = j["file"] as? String else { return .text(problem("CameraBar", r.error)) }
+        let url = URL(fileURLWithPath: path)
+        guard url.lastPathComponent.hasPrefix("camerabar-video-") else { return .text("CameraBar sent an odd file name.") }
+        defer { try? FileManager.default.removeItem(at: url) }  // CameraBar's temporary copy, used once
+        guard let mp4 = try? Data(contentsOf: url) else { return .text("CameraBar's video could not be read.") }
+        guard mp4.count < 49 * 1024 * 1024 else { return .text("That video is too big for Telegram (\(mp4.count / 1_048_576) MB).") }
+        return .video(mp4, caption: j["caption"] as? String ?? "")
     }
 
     private static func cameras(_ j: [String: Any]? = nil) async -> String {
@@ -84,7 +123,7 @@ enum TelegramCommands {
         for i in real.suffix(5).reversed() {
             let t = (i["start"] as? String)?.split(separator: "T").last?.prefix(5) ?? "?"
             let what = (i["recognised"] as? [String] ?? []).joined(separator: " + ")
-            lines.append("  \(t) \(name(i["camera"] as? Int ?? 0)): \(what)")
+            lines.append("  \(t) \(name(i["camera"] as? Int ?? 0)): \(what)" + (i["false_alarm"] as? Bool == true ? " (false alarm)" : ""))
         }
         return lines.joined(separator: "\n")
     }
