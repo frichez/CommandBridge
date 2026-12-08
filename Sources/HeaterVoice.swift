@@ -44,6 +44,16 @@ final class HeaterVoice {
         return "Le feu du salon s'éteint" + ((body["room_temperature"] as? Double).map { " : \(Speech.degrees($0))" } ?? "") + "."
     }
 
+    /// HeaterBar's "power" event -> "Le chauffage de la salle de bain vient d'être allumé, sur l'appareil ou dans
+    /// l'app Philips : 18 degrés." Only a switch HeaterBar didn't make (its button or the Philips app): the
+    /// panel's, Alexa's, the auto-off and the timers are not said.
+    static func powerAlert(_ body: [String: Any]) -> String? {
+        guard body["by"] as? String == "heater", let on = body["on"] as? Bool,
+              let room = rooms.first(where: { $0.key == body["heater"] as? String }) else { return nil }
+        let now = (body["room_temperature"] as? Double).map { " : \(Speech.degrees($0))" } ?? ""
+        return "Le chauffage \(room.of) vient d'être \(on ? "allumé" : "éteint"), sur l'appareil ou dans l'app Philips\(now)."
+    }
+
     func answer(_ text: String) async -> String {
         let has = { (w: [String]) in Speech.has(text, w) }
         let r = await AppLink.get("HeaterBar")

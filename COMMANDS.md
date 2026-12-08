@@ -98,6 +98,7 @@ Every command is done at once, with no confirmation. The answer comes once the h
 | HeaterBar (`air` event) | The Netatmo CO2 of the salon or the chambre reaches 1500 ppm (read every 10 min), then falls back under 1000 | "L'air de la chambre est à renouveler : CO2 1530.", then "L'air de la chambre est renouvelé : CO2 950. Vous pouvez fermer la fenêtre." |
 | HeaterBar (`frost` event) | Outside reaches 0° (it must climb back to 1° before the next one) | "Il gèle dehors : -0,4 degrés." (the thaw is not said) |
 | HeaterBar (`fire` event) | HeaterBar sees the wood fire going out (the salon 0.5° below its warmest since it was lit) | "Le feu du salon s'éteint : 21,3 degrés." (a fire lit is not said) |
+| HeaterBar (`power` event) | The office or bathroom heater is switched on or off at its button or in the Philips app | "Le chauffage de la salle de bain vient d'être allumé, sur l'appareil ou dans l'app Philips : 18 degrés." (switches from HeaterBar's panel, Alexa, Telegram, the auto-off and timers are not said) |
 | CameraBar (`picture` event) | No live picture for 2 minutes (frozen or lost video, CS74Q off; not the Dazzle unplugged, which is the laptop taken away), then the picture back | "Les caméras n'ont plus d'image depuis 2 minutes." or "… : le boîtier des caméras est éteint.", then "Les caméras ont de nouveau une image." |
 
 Alerts are not spoken during quiet hours (22:00–07:00), and are not kept for the morning: by then they may be

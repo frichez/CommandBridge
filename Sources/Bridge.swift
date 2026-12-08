@@ -65,6 +65,8 @@ final class Bridge {
                 else { problem("HeaterBar", "frost", nil, end: nil) }
             case "fire":  // only the fire going out is worth saying (a reminder to add a log)
                 if let text = HeaterVoice.fireOutAlert(body) { alert(from: "HeaterBar", text, gap: false) }
+            case "power":  // a Philips heater switched at its button or in the Philips app
+                if let text = HeaterVoice.powerAlert(body) { alert(from: "HeaterBar", text, gap: false) }
             default: break
             }
         }
