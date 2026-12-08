@@ -175,6 +175,61 @@ The Amazon refresh token was obtained once with alexa-cookie2 (`alexa-cookie-cli
 It stays valid until the Amazon password changes or the device is removed from the account; a new one needs that
 tool again.
 
+## API (AppLink)
+
+CommandBridge's public API, for the other apps on this Mac. It runs over [AppLink](#applink): distributed
+notifications, no port, no server, nothing reachable from the network. The handlers are in `Sources/Bridge.swift`.
+From a shell: `CommandBridge get CommandBridge`, or `CommandBridge ask "…"` / `alert "…"` (see
+[When something doesn't work](#when-something-doesnt-work)).
+
+### Reading: `get CommandBridge`
+
+```json
+{
+  "api": 1,
+  "device": "Home Echo",
+  "amazon": "amazon.fr",
+  "quiet_hours": "22:00-07:00",
+  "quiet_now": false,
+  "listening": true,
+  "error": null
+}
+```
+
+`listening` is true once the Echo's voice history has been read; `error` says why the last read failed.
+
+### Actions: `do CommandBridge <action> {args}`
+
+| Action | Args | What it does |
+|---|---|---|
+| `say` | `{"text": "Bonjour", "alert": true}` | Speaks the text on the Echo. With `"alert": true` it is an alert: not during the quiet hours, and not within 30 s of the previous alert. Answers `{}` at once. |
+| `ask` | `{"text": "quoi de neuf caméras"}` | What CommandBridge would answer to that sentence, without speaking: `{"app": "CameraBar", "answer": "…"}`, or `{"app": null}` when no keyword matches. |
+| `alert` | `{"file", "title", "text", "incident", "filename"}` | Sends a picture to the Telegram chat, with the **Video** and **False alarm** buttons when `incident` is an incident id. The answer comes once Telegram took it, or fails saying why. |
+
+`alert` is CameraBar's: `file` must be a temporary `camerabar-alert-*.jpg` in the shared temporary folder, and
+CommandBridge deletes it once read. Any other file is refused.
+
+### Events it reacts to
+
+CommandBridge sends no events. It listens to these, and every spoken alert comes from one of them; it never checks
+the apps on a timer.
+
+| From | Event | What it does |
+|---|---|---|
+| CameraBar | `incident` | "Personne détectée dans l'allée." |
+| CameraBar | `picture` | "Les caméras n'ont plus d'image…", then "Les caméras ont de nouveau une image." |
+| PresenceBar | `change` | "Bienvenue …" / "Au revoir …"; also the salon's eco (see [The salon's eco follows who is home](#the-salons-eco-follows-who-is-home)) |
+| HeaterBar | `heating` | "Le chauffage du salon démarre…" |
+| HeaterBar | `power` | "Le chauffage de la salle de bain vient d'être allumé, sur l'appareil ou dans l'app Philips…" (only switches made at the heater or in the Philips app) |
+| HeaterBar | `air` | "L'air de la chambre est à renouveler…", then "… est renouvelé" |
+| HeaterBar | `frost` | "Il gèle dehors…" |
+| HeaterBar | `fire` | "Le feu du salon s'éteint…" |
+
+The exact sentences and rules are in [COMMANDS.md](COMMANDS.md). The apps' own APIs are in their READMEs:
+[CameraBar](https://github.com/frichez/CameraBar#api-applink),
+[HeaterBar](https://github.com/frichez/HeaterBar#api-applink),
+[PresenceBar](https://github.com/frichez/PresenceBar#api).
+
 ## How it is built
 
 - **Echo:** the unofficial Alexa web API (a Swift port of adn77's `alexa_remote_control.sh` v0.23). Every 10 s it
@@ -205,9 +260,8 @@ A small general-purpose API between the apps on this Mac, over distributed notif
 | `AppLink.serve(get:perform:)` | how an app offers its state and actions |
 
 Every answer has `"api": 1`. If the other app isn't running, a call fails at once with "not running", so nothing
-waits. What each app offers is in its README ("API"). CommandBridge itself offers `get` (its status),
-`do say {"text", "alert"}`, so any app can speak on the Echo, and `do alert {"file", "title", "text", "incident"}`,
-which sends a CameraBar alert picture to the Telegram chat, with its Video and False alarm buttons.
+waits. What each app offers is in its README ("API"); CommandBridge's own is in
+[API (AppLink)](#api-applink) above.
 
 Each notification is `be.home.applink.request` (object: the target app), `.response` (object: the requester,
 `app.pid`) or `.event` (object: the source app). Arguments and answers travel as JSON strings.
