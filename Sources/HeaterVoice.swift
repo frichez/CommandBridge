@@ -5,12 +5,12 @@ import Foundation
 @MainActor
 final class HeaterVoice {
 
-    /// HeaterBar's names -> what is said and heard in French. "nest" is the salon's Nest thermostat (HeaterBar's
-    /// "Living room"); "bedroom" and "outdoor" are read-only.
+    /// HeaterBar's names -> what is said and heard in French. "Living room" is the salon's Nest thermostat
+    /// (`living_room` in HeaterBar's state); "bedroom" and "outdoor" are read-only.
     private static let rooms: [(key: String, spoken: String, of: String, heard: [String])] = [
         ("Office", "bureau", "du bureau", ["bureau"]),
         ("Bathroom", "salle de bain", "de la salle de bain", ["salle de bain", "salle de bains", "salle d'eau"]),
-        ("nest", "salon", "du salon", ["salon", "sejour"]),
+        ("Living room", "salon", "du salon", ["salon", "sejour"]),
         ("bedroom", "chambre", "de la chambre", ["chambre"]),
         ("outdoor", "dehors", "dehors", ["dehors", "exterieur"]),
     ]
@@ -60,8 +60,8 @@ final class HeaterVoice {
         guard let j = r.body else { return Speech.unreachable("HeaterBar", r.error) }
         let heaters = j["heaters"] as? [[String: Any]] ?? []
         let room = Self.rooms.first { has($0.heard) }
-        let nest = j["nest"] as? [String: Any]
-        let heater: [String: Any]? = room.flatMap { r in r.key == "nest" ? nest : heaters.first { $0["name"] as? String == r.key } }
+        let livingRoom = j["living_room"] as? [String: Any]
+        let heater: [String: Any]? = room.flatMap { r in r.key == "Living room" ? livingRoom : heaters.first { $0["name"] as? String == r.key } }
         let on = has(["allum", "demarr", "mets en marche", "en route"]), off = has(["etein", "arret", "coupe", "stop"])
         let degrees = Speech.integer(in: text)
         let rangeOf = { (h: [String: Any]?) -> [Int] in
@@ -69,7 +69,7 @@ final class HeaterVoice {
         }
 
         guard on || off || (degrees != nil && text.contains("chauffage")) else { return temperatures(j, only: room?.key) }
-        let switchable = Self.rooms.filter { r in r.key == "nest" ? nest != nil : heaters.contains { $0["name"] as? String == r.key } }
+        let switchable = Self.rooms.filter { r in r.key == "Living room" ? livingRoom != nil : heaters.contains { $0["name"] as? String == r.key } }
         if room != nil && heater == nil {
             return "Je ne commande que " + Speech.list(switchable.map { "le chauffage \($0.of)" }) + "."
         }
@@ -83,15 +83,39 @@ final class HeaterVoice {
             }
             return await run("chauffage \(room.of) à \(t) degrés", "set_target", ["heater": name, "target": t])
         }
-        let what = "chauffage \(room.of) \(on ? "allumé" : "éteint")", args: [String: Any] = ["heater": name, "on": on]
-        return await run(what, "set_power", args)
+        // "Éteins" is HeaterBar's eco mode, "allume" ends it: what eco does (a temperature, lower by a degree,
+        // switch off, how long) is HeaterBar's business, not known here. The salon's Nest is never switched off.
+        if room.key == "Living room" {
+            let what = on ? "chauffage du salon sur son programme" : "chauffage du salon en mode éco"
+            return await run(what, "set_eco", ["heater": name, "on": !on, "by": "Alexa"])
+        }
+        let ecoHeld = heater?["eco_held"] as? Bool == true
+        if off {
+            if ecoHeld { return "Le chauffage \(room.of) est déjà en mode éco." }
+            let r = await AppLink.perform("HeaterBar", "set_eco", ["heater": name, "on": true, "by": "Alexa"])
+            guard let body = r.body else { return failed("chauffage \(room.of) en mode éco", r.error) }
+            // A heater with no eco chosen in HeaterBar (its leaf menu) stays as it is.
+            let now = (body["heaters"] as? [[String: Any]])?.first { $0["name"] as? String == name }
+            guard now?["eco_held"] as? Bool == true else {
+                return "Le chauffage \(room.of) n'a pas de mode éco réglé : choisissez-le dans HeaterBar."
+            }
+            return "C'est fait : chauffage \(room.of) en mode éco."
+        }
+        // "Allume": out of eco if it is in eco, else switched on.
+        if ecoHeld { return await run("chauffage \(room.of) hors mode éco", "set_eco", ["heater": name, "on": false, "by": "Alexa"]) }
+        if heater?["on"] as? Bool == true { return "Le chauffage \(room.of) est déjà allumé." }
+        return await run("chauffage \(room.of) allumé", "set_power", ["heater": name, "on": true])
+    }
+
+    private func failed(_ what: String, _ error: String?) -> String {
+        error == "not running" || error == "no answer" ? Speech.unreachable("HeaterBar", error)
+            : "Le chauffage n'a pas accepté : \(what)."
     }
 
     private func run(_ what: String, _ action: String, _ args: [String: Any]) async -> String {
         let r = await AppLink.perform("HeaterBar", action, args)
         if r.body != nil { return "C'est fait : \(what)." }
-        return r.error == "not running" || r.error == "no answer" ? Speech.unreachable("HeaterBar", r.error)
-            : "Le chauffage n'a pas accepté : \(what)."
+        return failed(what, r.error)
     }
 
     /// ", humidité 51 pour cent, CO2 757, air bon" from a room's "humidity" and "co2" (Netatmo, ppm), when known.
@@ -112,7 +136,7 @@ final class HeaterVoice {
         var temps: [String] = [], on: [String] = [], heating: [String] = []
         for room in Self.rooms {
             let h: [String: Any]? = switch room.key {
-            case "nest": j["nest"] as? [String: Any]
+            case "Living room": j["living_room"] as? [String: Any]
             case "bedroom", "outdoor": j[room.key] as? [String: Any]
             default: (j["heaters"] as? [[String: Any]])?.first { $0["name"] as? String == room.key }
             }
@@ -125,7 +149,7 @@ final class HeaterVoice {
         }
         guard !temps.isEmpty else { return "HeaterBar n'a pas encore de mesure." }
         let stale = Self.rooms.filter { r in
-            ((r.key == "nest" ? j["nest"] : j[r.key]) as? [String: Any])?["co2"] as? Int ?? 0 >= 1500 }
+            ((r.key == "Living room" ? j["living_room"] : j[r.key]) as? [String: Any])?["co2"] as? Int ?? 0 >= 1500 }
         var say = "Températures : \(temps.joined(separator: ", ")) degrés."
         if on.isEmpty { say += " Tous les chauffages sont éteints." }
         else {
@@ -143,8 +167,8 @@ final class HeaterVoice {
         for r in Self.rooms where only == nil || only == r.key {
             let label = Speech.capitalized(r.spoken)
             switch r.key {
-            case "nest":
-                guard let n = j["nest"] as? [String: Any], let t = n["room_temperature"] as? Double else { continue }
+            case "Living room":
+                guard let n = j["living_room"] as? [String: Any], let t = n["room_temperature"] as? Double else { continue }
                 let state = n["on"] as? Bool == true
                     ? (n["target"] as? Double).map { ", consigne \(Speech.number($0))" } ?? "" : ", éteint"
                 parts.append("\(label) \(Speech.degrees(t))\(state)" + (n["heating"] as? Bool == true ? ", il chauffe" : "") + Self.air(n))

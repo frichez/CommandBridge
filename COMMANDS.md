@@ -82,10 +82,11 @@ Every command is done at once, with no confirmation. The answer comes once the h
 |---|---|---|
 | Alexa, température / Alexa, chauffage | All rooms: temperature, heater on/off, target, whether it is heating, and outside. Where known, also the humidity and the air quality ("Chambre 17,5 degrés, humidité 71 pour cent, CO2 2033, air mauvais, à aérer.") | No |
 | Alexa, température bureau (or any room) | That room only | No |
-| Alexa, chauffage bureau allumé (also: allume, démarre, mets en marche, en route) | Switches it on at once. "C'est fait : chauffage du bureau allumé." | Yes |
-| Alexa, chauffage bureau éteint (also: éteins, arrête, coupe, stop) | Switches it off at once | Yes |
+| Alexa, chauffage bureau éteint (also: éteins, arrête, coupe, stop) | Switches HeaterBar's eco mode on (`set_eco`): what eco does is chosen in HeaterBar (the card's leaf menu). "C'est fait : chauffage du bureau en mode éco." A heater with no eco chosen stays as it is: "… n'a pas de mode éco réglé : choisissez-le dans HeaterBar." | Yes |
+| Alexa, chauffage bureau allumé (also: allume, démarre, mets en marche, en route) | Out of eco if it is in eco ("… hors mode éco"), else switched on ("C'est fait : chauffage du bureau allumé.") | Yes |
 | Alexa, chauffage bureau à 20 degrés (digits or words like "vingt et un") | Sets the target at once | Yes |
-| Alexa, chauffage salon 18 degrés / salon allumé / salon éteint | The same for the salon's Nest | Yes |
+| Alexa, chauffage salon 18 degrés | The salon's Nest target (9–32°) | Yes |
+| Alexa, chauffage salon éteint / salon allumé | The same eco mode; the Nest is never switched off: "allumé" ends eco, back to the program ("C'est fait : chauffage du salon en mode éco." / "… sur son programme.") | Yes |
 | Alexa, chauffage chambre 21 degrés | "Je ne commande que le chauffage du bureau, le chauffage de la salle de bain et le chauffage du salon." | No |
 
 ## Spoken alerts (nobody asked)
@@ -94,6 +95,7 @@ Every command is done at once, with no confirmation. The answer comes once the h
 |---|---|---|
 | CameraBar (`incident` event) | Once per incident, when a person, vehicle, cat or dog is first recognised, if iPhone alerts are on | "Personne détectée dans l'allée." (salon, jardin, terrasse, allée for cameras 1–4) |
 | PresenceBar (`change` event) | Each time someone comes home or leaves, as soon as PresenceBar sees it (checks every 5 min) | "Bienvenue Alice." / "Au revoir Bob." (several at once: "Bienvenue Alice et Bob."), names as in `spoken_names` |
+| PresenceBar (`change` event) | Nobody home any more, or someone back (checked after each batch of changes, and at launch) | Nothing said: `do HeaterBar set_eco {"heater": "Living room", "on"}` (`Sources/HouseAway.swift`), so the salon's Nest is in eco mode while nobody is home |
 | HeaterBar (`heating` event) | When the salon's Nest starts heating (the boiler; seen within about a minute) | "Le chauffage du salon démarre : 18,6 degrés, consigne 19." (a stop is not said) |
 | HeaterBar (`air` event) | The Netatmo CO2 of the salon or the chambre reaches 1500 ppm (read every 10 min), then falls back under 1000 | "L'air de la chambre est à renouveler : CO2 1530.", then "L'air de la chambre est renouvelé : CO2 950. Vous pouvez fermer la fenêtre." |
 | HeaterBar (`frost` event) | Outside reaches 0° (it must climb back to 1° before the next one) | "Il gèle dehors : -0,4 degrés." (the thaw is not said) |

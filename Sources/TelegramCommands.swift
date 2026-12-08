@@ -175,7 +175,7 @@ enum TelegramCommands {
     private static let heaters: [(name: String, words: [String])] = [
         ("Office", ["office", "bureau"]),
         ("Bathroom", ["bathroom", "bath", "salle de bain", "sdb"]),
-        ("Living room", ["salon", "living", "living room", "nest", "lounge"]),
+        ("Living room", ["salon", "living", "living room", "lounge"]),
     ]
 
     private static func heat(_ args: [String]) async -> String {
@@ -184,7 +184,11 @@ enum TelegramCommands {
         let usage = "Use /heat, /heat office on|off or /heat salon 20 (heaters: office, bathroom, salon)."
         guard let heater = heaters.first(where: { $0.words.contains(roomText) }) else { return usage }
         let what: String, action: String, a: [String: Any]
-        if last == "on" || last == "off" {
+        if last == "on" || last == "off", heater.name == "Living room" {
+            // The salon's Nest is never switched off: off is eco (held), on is back to the program.
+            (what, action, a) = (last == "off" ? "Living room eco on" : "Living room eco off (program)", "set_eco",
+                                 ["heater": heater.name, "on": last == "off", "by": "Telegram"])
+        } else if last == "on" || last == "off" {
             (what, action, a) = ("\(heater.name) \(last)", "set_power", ["heater": heater.name, "on": last == "on"])
         } else if let t = Double(last.replacingOccurrences(of: ",", with: ".")) {
             let target: Any = t == t.rounded() ? Int(t) : t
@@ -206,10 +210,10 @@ enum TelegramCommands {
                 : "off"
             lines.append("\(h["name"] as? String ?? "?"): \(t), \(state)")
         }
-        if let n = j["nest"] as? [String: Any], let t = n["room_temperature"] as? Double {
+        if let n = j["living_room"] as? [String: Any], let t = n["room_temperature"] as? Double {
             let state = n["on"] as? Bool == true ? (n["target"] as? Double).map { "target \(number($0))" } ?? "on" : "off"
             lines.append("Living room (Nest): \(degrees(t)), \(state)" + (n["heating"] as? Bool == true ? ", heating" : "")
-                         + (n["away"] as? Bool == true ? ", away" : "") + (n["eco"] as? Bool == true ? ", eco" : ""))
+                         + (n["eco"] as? Bool == true ? ", eco" : ""))
         }
         if let t = (j["bedroom"] as? [String: Any])?["temperature"] as? Double { lines.append("Bedroom: \(degrees(t))") }
         if let t = (j["outdoor"] as? [String: Any])?["temperature"] as? Double { lines.append("Outdoor: \(degrees(t))") }

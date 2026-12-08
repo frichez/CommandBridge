@@ -50,6 +50,7 @@ final class Bridge {
                 guard !self.presenceChanges.isEmpty else { return }
                 let batch = self.presenceChanges; self.presenceChanges = []
                 if let text = self.presence.greeting(batch) { self.alert(from: "PresenceBar", text, gap: false) }
+                await HouseAway.update("presence change")
             }
         }
         // The salon's Nest starting to heat.
@@ -87,6 +88,7 @@ final class Bridge {
             }
         })
         Task { await pollLoop() }
+        Task { try? await Task.sleep(nanoseconds: 5_000_000_000); await HouseAway.update("launch") }
         telegram = TelegramBot(menu: TelegramCommands.menu, handler: { cmd, args in await TelegramCommands.run(cmd, args) },
                                buttons: { kind, incident, tap in await TelegramCommands.button(kind, incident, tap) })
         if let telegram { telegram.start() } else { Log.write("Telegram: off (no bot in \(TelegramBot.settingsFile.path))") }

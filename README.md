@@ -41,7 +41,7 @@ to Alexa as usual.
 | Alexa, qui est à la maison | who is home, and who is away since when |
 | Alexa, statut maison (or bilan) | who is home, the cameras and today's incidents, the temperatures |
 | Alexa, température (or température bureau) | every room's temperature and heater, or one room's |
-| Alexa, chauffage bureau allumé / éteint | the heater switched on or off |
+| Alexa, chauffage bureau éteint / allumé | eco mode on (what it does is set in HeaterBar), or out of eco (switched on if it was off) |
 | Alexa, chauffage salon 19 degrés | the target set (bureau, salle de bain, or the salon's Nest) |
 
 Every sentence and every answer is in [COMMANDS.md](COMMANDS.md).
@@ -85,6 +85,7 @@ The same chat is also a remote. Type `/` for the menu; the replies are in Englis
 | `/home` | who is home |
 | `/heat` | temperatures and heaters |
 | `/heat office on`, `/heat bathroom off`, `/heat salon 20` | a heater switched, or its target set (salon = the Nest), at once |
+| `/heat salon off`, `/heat salon on` | the Nest's eco mode on or off (back to its program): it is never switched off |
 | `/lamp`, `/lamp on`, `/lamp off` | the Wi-Fi lamp |
 | `/pause`, `/pause 1`, `/resume`, `/resume 1` | motion detection, on all cameras or one |
 | `/help` | the list of commands |
@@ -106,6 +107,18 @@ The same chat is also a remote. Type `/` for the menu; the replies are in Englis
 - Greetings come when PresenceBar notices the phone on the Wi-Fi: it checks every 5 minutes, and a phone can take
   a minute or two to rejoin, so expect a "Bienvenue" a few minutes after someone walks in.
 - Names are said the way `spoken_names` (below) has them, e.g. a short name as the full one.
+
+### The salon's eco follows who is home
+
+When PresenceBar says nobody is home any more, CommandBridge switches the salon Nest's eco on in HeaterBar
+(`do HeaterBar set_eco {"heater": "Living room", "on": true}`). When someone is back, it switches eco off, and the
+Nest goes back to its program. What eco does (its temperature, how long it holds) is up to HeaterBar. HeaterBar asks
+no app who is home.
+
+- Eco is sent only when that changes, also across restarts, so a temperature set by hand for a guest without a
+  phone isn't undone.
+- Each one is in the log ("eco for HeaterBar …", with HeaterBar's answer).
+- Nothing is sent when PresenceBar can't read the router, or its result is over 25 minutes old.
 
 ## When something doesn't work
 
